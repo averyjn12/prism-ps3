@@ -166,11 +166,43 @@ static void floater(int kind, float cx, float cy, float r, float turn, col_t c)
 	}
 }
 
+/* 11-28 (Bananafuzzbuddy: the XMB face is "a little laggy"; its frame was 52 ms, the backdrop's three blended prisms about half
+ * of the drawing): the XMB face draws on the CPU and sets this to 6: the WHOLE backdrop (still part, prisms, floaters)
+ * is drawn once every that many 1/60 s and copied in between (it moves slowly: a prism ~3 screen pixels a step). The
+ * app leaves it 1: as it was. */
+int ui_backdrop_every = 1;
+static unsigned bg_full_at;	/* bg holds the whole backdrop as of this frame (bg_full set) */
+static int bg_full;
+
+static void backdrop_moving(float t, float wrap);
+
 void backdrop(void)
 {
 	float t = (float)frame / 60.0f, wrap = LX1 - LX0 + 60.0f;
-	int i;
 
+	if (!GFX_GPU && ui_backdrop_every > 1)
+	{
+		if (bg && bg_full && frame >= bg_full_at && frame - bg_full_at < (unsigned)ui_backdrop_every)
+		{
+			memcpy(fb, bg, CW * CH * 4);
+			return;
+		}
+		ui_clear(VOID);
+		quad(LX0, 0.0f, 420.0f, 0.0f, LX0, 300.0f, 420.0f, 300.0f,
+			RGBA(0x1A, 0x2A, 0x6A, 0x78), RGBA(0x1A, 0x2A, 0x6A, 0x00), RGBA(0x1A, 0x2A, 0x6A, 0x00), RGBA(0x1A, 0x2A, 0x6A, 0x00));
+		quad(260.0f, 180.0f, LX1, 180.0f, 260.0f, 448.0f, LX1, 448.0f,
+			RGBA(0x2A, 0x15, 0x52, 0x00), RGBA(0x2A, 0x15, 0x52, 0x00), RGBA(0x2A, 0x15, 0x52, 0x00), RGBA(0x2A, 0x15, 0x52, 0x78));
+		backdrop_moving(t, wrap);
+		if (!bg)
+			bg = (u32 *)malloc(CW * CH * 4);
+		if (bg)
+		{
+			memcpy(bg, fb, CW * CH * 4);
+			bg_full = 1;
+			bg_full_at = frame;
+		}
+		return;
+	}
 	if (GFX_GPU || !bg)
 	{
 		/* the still part once: the dark, and two soft lights, blue from the top left and violet
@@ -195,6 +227,13 @@ void backdrop(void)
 		if (ui_clock)
 			ui_t_bgcopy = ui_clock() - c0;
 	}
+	backdrop_moving(t, wrap);
+}
+
+/* the backdrop's moving part: the three prisms and the floating shapes, at time t */
+static void backdrop_moving(float t, float wrap)
+{
+	int i;
 
 	for (i = 0; i < 3; i++)
 	{
@@ -597,6 +636,8 @@ static void letter_strip(void)
 
 static const char *kind_name(const game_t *g)
 {
+	if (g->kind == KIND_OPL)
+		return "OPL";	/* 0.86: OPL for Prism (games.h) */
 	if (g->kind >= 4)
 		return plat == P_PS1 ? "PS1 DISC" : plat == P_PS2 ? "PS2 DISC" : "PS3 DISC";
 	if (plat == P_PS1)
@@ -661,7 +702,9 @@ static void gm_options(const game_t *g)
 		gm_mode = GM_OPTIONS;
 		return;
 	}
-	if (g->kind >= 4)
+	if (g->kind == KIND_OPL)
+		;	/* 0.86: OPL for Prism: nothing to copy, delete, add or find a cover for */
+	else if (g->kind >= 4)
 	{
 		gm_opt[gm_n++] = g->shortcut ? OPT_DEL_SC : OPT_ADD_SC;
 		if (g->kind == 4 && plat != P_PSP)
@@ -800,6 +843,16 @@ static void gm_overlay(const game_t *g)
 	}
 }
 
+/* 0.86: how many games platform p has, OPL for Prism's entries left out (they are not games) */
+static int n_real(int p)
+{
+	int i, k = 0;
+
+	for (i = 0; i < n_games[p]; i++)
+		k += games[p][i].kind != KIND_OPL;
+	return k;
+}
+
 /* v0.66: where the PS2 list comes from: one card ("SD CARD + HDD"), several ("MS + SD + CF + HDD"), and a slot the check
  * failed beside sound ones ("SD + HDD · CF BAD") */
 static const char *ps2_where(void)
@@ -854,9 +907,9 @@ static void draw_games(void)
 	else
 	{
 		if (n_mark)	/* v0.67 */
-			snprintf(ln, sizeof ln, " " DOT " %d GAME%s " DOT " %d MARKED", n_games[plat], n_games[plat] == 1 ? "" : "S", n_mark);
+			snprintf(ln, sizeof ln, " " DOT " %d GAME%s " DOT " %d MARKED", n_real(plat), n_real(plat) == 1 ? "" : "S", n_mark);
 		else
-			snprintf(ln, sizeof ln, " " DOT " %d GAME%s " DOT " A-Z", n_games[plat], n_games[plat] == 1 ? "" : "S");
+			snprintf(ln, sizeof ln, " " DOT " %d GAME%s " DOT " A-Z", n_real(plat), n_real(plat) == 1 ? "" : "S");
 		/* v0.64: the slot the card was really found in (Bananafuzzbuddy 11-24: it said SD CARD with the card in CF) */
 		top_right(plat != P_PS2 ? "ALL DEVICES" : ps2_where(), AMBER, ln, DIM);
 	}
@@ -870,7 +923,14 @@ static void draw_games(void)
 	size_text(size, sizeof size, g->size);
 	if (plat == P_PS3 && g->kind == 3)
 		snprintf(size, sizeof size, "FOLDER");
-	if (g->kind >= 4)
+	if (g->kind == KIND_OPL)
+	{
+		/* 0.86: OPL for Prism, for the PS2 games of the card in this slot (opl_core.h) */
+		static const char *const card[3] = { "MEMORY STICK", "SD CARD", "COMPACTFLASH" };
+
+		snprintf(size, sizeof size, "%s", g->slot < 3 ? card[g->slot] : "CARD");
+	}
+	else if (g->kind >= 4)
 		snprintf(size, sizeof size, "%s", g->kind == 4 ? "IN THE DRIVE" : "NOT IN THE DRIVE");
 	if (plat != P_PS2 || g->kind < 4)
 	{
@@ -1073,6 +1133,9 @@ void card_shape(float cx, float cy, float w, float h, int al)
 #define T_MC	-1
 #define T_SET	-2
 static const int tile_plat[TILES] = { P_PS1, P_PS2, P_PSP, P_PS3, T_MC, T_SET };	/* v0.16: in release order */
+/* 1.00 (Bananafuzzbuddy 11-28, the XMB face: "if so we can just remove those from this screen"): how many of them HOME shows,
+ * the first ones; the app keeps all six, the face (lr/vshplug face/face_app.c) sets 4 (no Memory Card, no Settings) */
+int ui_home_tiles = TILES;
 static int home_ask, home_yes, home_asked;
 
 /* v0.67: Continue. The game started last from Prism that is in the lists now: its platform and its place
@@ -1146,7 +1209,7 @@ static void draw_home(void)
 
 	for (i = 0; i < 4; i++)
 	{
-		int p = tile_plat[i], n = n_games[p];
+		int p = tile_plat[i], n = n_real(p);	/* 0.86: OPL's entries are not games */
 
 		if (n)
 			snprintf(sub[i], sizeof sub[i], "%d game%s", n, n == 1 ? "" : "s");
@@ -1160,10 +1223,10 @@ static void draw_home(void)
 
 	top_bar("PRISM");
 	text_centre(F_SMALL, 320, 92, 5, DIM, "WHERE TO?");
-	for (i = 0; i < TILES; i++)
+	for (i = 0; i < ui_home_tiles; i++)
 	{
 		int chosen = i == home_sel, al = chosen ? 0x80 : 0x50;
-		float cx = 320.0f + (i - 2.5f) * 118.0f, lift = chosen ? 6.0f * fsin(frame / 200.0f) - 6.0f : 0.0f;
+		float cx = 320.0f + (i - (ui_home_tiles - 1) / 2.0f) * 118.0f, lift = chosen ? 6.0f * fsin(frame / 200.0f) - 6.0f : 0.0f;
 		float cy = 208.0f + lift, hw = 54.0f;
 
 		rect(cx - hw, cy - 86.0f, cx + hw, cy + 96.0f, chosen ? RGBA(0x14, 0x1E, 0x4A, 0x78) : RGBA(0x0D, 0x14, 0x33, 0x60));
@@ -1325,6 +1388,32 @@ int name_without_id(const char *in, char *out, int n)
 	return 1;
 }
 
+/* 11-28 (a Reddit request via Bananafuzzbuddy: "any chance we can use the original SLUS codes if we're running SD only?" with
+ * webMAN showing the ID under the title): the file name of a CLEAN webMAN shortcut. webMAN takes a PS2 game's title ID
+ * from a name that STARTS "XXXX_NNN.NN." (shown under the title) and cuts that prefix off the title itself (webMAN-MOD
+ * include/scan/games_covers.h get_name: name[4] '_', name[8] '.', first letter B/N/S/U, digits at 9 and 10; and
+ * get_cover_from_name). So: the image's own ID (game_t id, read from SYSTEM.CNF) in front of the name without any
+ * leading ID of its own. file = the card file's name with its extension. 0 (out untouched) when the ID is not a PS2 ID
+ * in exactly that form. */
+int wm_clean_name(const char *file, const char *id, char *out, int n)
+{
+	const char *dot = strrchr(file, '.');
+	char base[208], rest[208];
+	int i;
+
+	if (!id || strlen(id) != 11 || id[0] != 'S' || id[4] != '_' || id[8] != '.')
+		return 0;
+	for (i = 1; i < 11; i++)
+		if (i < 4 ? id[i] < 'A' || id[i] > 'Z' : (i != 4 && i != 8) && (id[i] < '0' || id[i] > '9'))
+			return 0;
+	snprintf(base, sizeof base, "%.*s", dot ? (int)(dot - file) : (int)strlen(file), file);
+	if (!name_without_id(base, rest, sizeof rest))
+		snprintf(rest, sizeof rest, "%s", base);
+	if (!rest[0])
+		return 0;
+	return snprintf(out, n, "%s.%s%s", id, rest, dot ? dot : "") < n;
+}
+
 static void describe(game_t *g)
 {
 	const unsigned char *s = (const unsigned char *)g->name;
@@ -1414,6 +1503,11 @@ static int cmp_games(const void *a, const void *b)
 	/* v0.34: the disc in the drive first (Bananafuzzbuddy, 11-23), then the rest by name */
 	if ((x->kind == 4) != (y->kind == 4))
 		return x->kind == 4 ? -1 : 1;
+	/* 0.86: then OPL for Prism (one entry per card), at the top of the games, Memory Stick, SD, CompactFlash */
+	if ((x->kind == KIND_OPL) != (y->kind == KIND_OPL))
+		return x->kind == KIND_OPL ? -1 : 1;
+	if (x->kind == KIND_OPL)
+		return (int)x->slot - (int)y->slot;
 	return name_cmp(x->shown, y->shown);
 }
 
@@ -1641,7 +1735,14 @@ static void enter_list(int p)
 void ui_home_go(int tile)	/* the PC renderer's way to a tile: 0 PS1 1 PS2 2 PSP 3 PS3 4 MC 5 SETTINGS */
 {
 	screen = SCR_HOME;
-	home_sel = tile;
+	home_sel = tile >= 0 && tile < ui_home_tiles ? tile : 0;
+}
+
+/* 1.00 (the XMB face's bar, lr/vshplug face/face_bar.c): HOME with nothing over it (no LAST PLAYED list, no question),
+ * where Up does nothing in the app. Read only. */
+int ui_home_quiet(void)
+{
+	return screen == SCR_HOME && !cont_open && !home_ask;
 }
 
 void ui_open_settings(void)
@@ -1699,9 +1800,9 @@ int ui_pad(unsigned pressed, unsigned held)
 	if (screen == SCR_HOME)
 	{
 		if (pressed & PAD_LEFT)
-			home_sel = home_sel ? home_sel - 1 : TILES - 1;
+			home_sel = home_sel ? home_sel - 1 : ui_home_tiles - 1;
 		if (pressed & PAD_RIGHT)
-			home_sel = home_sel < TILES - 1 ? home_sel + 1 : 0;
+			home_sel = home_sel < ui_home_tiles - 1 ? home_sel + 1 : 0;
 		if (pressed & PAD_SELECT)
 			return DO_RESCAN;
 		if (pressed & PAD_SQUARE)
@@ -1826,7 +1927,9 @@ int ui_pad(unsigned pressed, unsigned held)
 	if (pressed & PAD_R2)
 	{
 		/* v0.67: mark this game (or take its mark off). A disc in the drive is copied on its own. */
-		if (vg(sel)->kind >= 4)
+		if (vg(sel)->kind == KIND_OPL)
+			ui_say("OPL is a program, not a game: it cannot be marked.");	/* 0.86 */
+		else if (vg(sel)->kind >= 4)
 			ui_say("A disc is copied on its own: Square, then Copy the disc.");
 		else
 		{

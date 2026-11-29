@@ -51,6 +51,16 @@ for e in os.listdir(repo):
 count = 0
 # the app
 count += copy_tree("app/src")
+# 2026-11-29: the PS2 start block template was the owner's console's own capture, private fields and all, and it was
+# published from 0.51 to 0.85 (its C array got past the text checks below). The published copy has them zeroed, and the
+# refusal below looks for every capture's private bytes in every file.
+sys.path.insert(0, os.path.join(lr, "app", "tools"))
+import ps2_block_public	# noqa: E402
+_pb = os.path.join(repo, "app", "src", "ps2_block.h")
+if os.path.exists(_pb):
+    _t = open(_pb, "r", newline="").read()
+    open(_pb, "w", newline="").write(ps2_block_public.scrub(_t))
+    print("app/src/ps2_block.h: the console-private fields zeroed in the published copy")
 # (expect_probe.*: a one-off tool tied to one PC's folders, left out; edat.py: it holds Sony's EDAT keys, never published)
 LEFT_OUT_TOOLS = ("edat.py",)
 # v0.74: mk_minis2.py is a bench one-off that only works with edat.py beside it: left out with it
@@ -86,6 +96,43 @@ for d in ("tree/debug", "tree/lv1", "tree/lv2", "tree/ps2emu", "tree/ps2emu_stag
 for f in ("build.sh", "port_tree.sh", "apply_prism.py", "out/lr_g5.bin", "out/lr_g5.tested", "out/lr_hw5a.bin", "out/lr_hw5a.tested"):
     copy_file(f)
     count += 1
+# 0.86: OPL for Prism (lr/opl, AFL-3.0: OPL's licence; the helper in tree/ stays GPL-3.0, shipped side by side). ONLY
+# the public files of the OPL owner's ship set (lr/opl/carrier/out/release_086/SHIPSET_086.md section 5): its README, the
+# licence, the patcher and its diff (the ship set's own copy, regenerated from the G4B build; checked against its
+# SHA256SUMS), prism_bd/, prism_bd_ig/, the build script and the carrier script. Never DESIGN.md, any g*/bench/,
+# bench_switch/, out/, carrier/out/ images, the stand-ins or draft_prism_notice.py: the check below refuses any other
+# file under opl/.
+# (11-29, the OPL owner's session: the LIVE opl/opl_patch/apply_prism.py has the Prism menu's post-0.86 pairs since 15:46; the
+# ship set's frozen copy is published instead, like the diff, checked against SHA256SUMS: it regenerates opl_prism.diff
+# from a clean OPL b3a2199 byte for byte, SHIPSET_086.md section 7.)
+OPL_PUBLIC = ("opl/README.md", "opl/LICENSE_OPL_AFL-3.0.txt",
+              "opl/prism_bd/prism_bd.c", "opl/prism_bd/prism_stream.h", "opl/prism_bd/Makefile", "opl/prism_bd/imports.lst",
+              "opl/prism_bd/irx_imports.h",
+              # (the in-game module's own irx_imports.h too: SHIPSET section 5 lists only its Makefile and imports.lst, but
+              # its build includes this file, and AFL-3.0 asks for the whole source)
+              "opl/prism_bd_ig/Makefile", "opl/prism_bd_ig/imports.lst", "opl/prism_bd_ig/irx_imports.h",
+              "opl/build_opl_prism.sh", "opl/carrier/mk_prism_opl_iso.py")
+OPL_DIFF_FROM = "opl/carrier/out/release_086/opl_prism.diff"
+OPL_DIFF_TO = "opl/opl_patch/opl_prism.diff"
+for f in OPL_PUBLIC:
+    copy_file(f)
+    count += 1
+_sums = {}
+for _ln in open(os.path.join(lr, "opl", "carrier", "out", "release_086", "SHA256SUMS")):
+    if _ln.strip():
+        _sums[_ln.split(None, 1)[1].strip().lstrip("*")] = _ln.split()[0]
+import hashlib	# noqa: E402
+if hashlib.sha256(open(os.path.join(lr, OPL_DIFF_FROM), "rb").read()).hexdigest() != _sums.get("opl_prism.diff"):
+    sys.exit("the ship set's opl_prism.diff is not the one its SHA256SUMS names")
+copy_file(OPL_DIFF_FROM, OPL_DIFF_TO)
+count += 1
+OPL_PATCHER_FROM = "opl/carrier/out/release_086/apply_prism.py"
+OPL_PATCHER_TO = "opl/opl_patch/apply_prism.py"
+if hashlib.sha256(open(os.path.join(lr, OPL_PATCHER_FROM), "rb").read()).hexdigest() != _sums.get("apply_prism.py"):
+    sys.exit("the ship set's apply_prism.py is not the one its SHA256SUMS names")
+copy_file(OPL_PATCHER_FROM, OPL_PATCHER_TO)
+count += 1
+OPL_ALLOWED = set(OPL_PUBLIC) | {OPL_DIFF_TO, OPL_PATCHER_TO}
 # the PS2-side launcher image's source
 count += copy_tree("launcher/ui", keep=lambda f: want_source(f) or f.endswith((".ttf", ".png")))
 # the front page and the papers
@@ -126,7 +173,8 @@ for root, dirs, files in os.walk(repo):
     if ".git" in dirs:
         dirs.remove(".git")
     for f in files:
-        if not (f.endswith(SRC_EXT) or f == "Makefile"):
+        # (0.86: the OPL files too, whatever their kind: opl_prism.diff and imports.lst are text the checks must see)
+        if not (f.endswith(SRC_EXT) or f == "Makefile" or os.path.relpath(os.path.join(root, f), repo).replace("\\", "/") in OPL_ALLOWED):
             continue
         if is_data(os.path.relpath(os.path.join(root, f), repo).replace("\\", "/")):
             continue
@@ -173,6 +221,11 @@ for t in LEFT_OUT_TOOLS:
 if not KEYS and os.path.exists(os.path.join(lr, "app", "tools", "edat.py")):
     sys.exit("edat.py is there but no key constant was found in it: the key check would be blind")
 print("%d key constant(s) to refuse" % len(KEYS))
+# a console's private settings, as captured in lr/bench (paired controllers, LAN setup): raw bytes or C-array text
+PRIV = ps2_block_public.needles(os.path.join(lr, "bench"))
+if not PRIV:
+    sys.exit("no lr/bench/ps2_block_*.bin capture, or none with private fields: the console-settings check would be blind")
+print("%d console-private byte string(s) to refuse" % len(PRIV))
 for root, dirs, files in os.walk(repo):
     if ".git" in dirs:
         dirs.remove(".git")
@@ -190,15 +243,24 @@ for root, dirs, files in os.walk(repo):
         # path naming hwemu, and anything netemu (key files), stays out
         if "netemu" in rel or ("hwemu" in rel and not rel.startswith("tree/ps2emu_stage2/hwemu/")):
             bad.append((rel, "from a folder that is left out"))
+        # 0.86: OPL for Prism: its public list only (above). What the ship set keeps private, named once more
+        if rel.startswith("opl/") and rel not in OPL_ALLOWED:
+            bad.append((rel, "an OPL for Prism file that is not on the ship set's public list"))
+        if rel.startswith("opl/") and (low in ("design.md", "draft_prism_notice.py") or "/bench/" in "/" + rel or "bench_switch" in rel
+                                       or "standin" in rel or rel.startswith(("opl/out/", "opl/carrier/out/"))):
+            bad.append((rel, "an OPL for Prism file the ship set keeps private"))
         if size > 3 * 1024 * 1024:
             bad.append((rel, "over 3 MB (%d)" % size))
         if f in LEFT_OUT_TOOLS:
             bad.append((rel, "a tool that holds keys"))
-        if low.endswith(SRC_EXT) or low.endswith(".rgba"):
+        _hit = ps2_block_public.find(open(p, "rb").read(), PRIV)
+        if _hit:
+            bad.append((rel, "holds a console's private settings (%d field(s), e.g. %s)" % (len(_hit), _hit[0].split(" ", 1)[1])))
+        if low.endswith(SRC_EXT) or low.endswith(".rgba") or rel in OPL_ALLOWED:
             t0 = open(p, "rb").read().lower()
             if any(k in t0 for k in KEYS):
                 bad.append((rel, "contains a key value"))
-        if low.endswith(SRC_EXT):
+        if low.endswith(SRC_EXT) or rel in OPL_ALLOWED:
             t = open(p, "rb").read()
             # (the needles are put together here so that this file does not hold them itself)
             for needle in (b"risty" + b"benefits", b"snord" + b"bye"):

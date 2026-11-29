@@ -6,6 +6,7 @@
  * Read-only. */
 #include <stdio.h>
 #include <string.h>
+#include "version.h"	/* 1.00: APP_VERSION in GAMES_LIST */
 #include <stdlib.h>
 #include <lv2/sysfs.h>
 #include "fsport.h"
@@ -18,6 +19,7 @@
 int lr_fs_cat_where(u32 i, int *exfat, u32 *part);	/* lr_fs.c, LR_APP (v0.73) */
 #include "cardcheck.h"	/* v0.65 */
 #include "exfat_card.h"	/* v0.82: the card's exFAT PS3ISO folder */
+#include "opl.h"	/* 0.86: OPL for Prism's entries; its carrier is never listed */
 
 game_t games[N_PLAT][MAX_GAMES];
 int n_games[N_PLAT];
@@ -155,6 +157,8 @@ static void scan_ps2(void)
 			u64 size = 0;
 			int cd = 0;
 
+			if (opl_is_carrier(nm))
+				continue;	/* 0.86: OPL for Prism's carrier copied to a card: not a game (opl_core.h) */
 			memset(g, 0, sizeof(*g));
 			snprintf(g->name, sizeof(g->name), "%s", nm);
 			snprintf(g->path, sizeof(g->path), "%s/%s", LR_GAME_DIR, nm);
@@ -316,6 +320,9 @@ static void scan_ps3_cards(void)
 	char why[160];
 	rawx_t x;
 	int d;
+	/* 11-28 (Bananafuzzbuddy: a Sony USB card reader plugged in, "my current test shows that it doesnt" see it): every USB port's
+	   raw probe goes to the card log, what answered and what was found, so a drive Prism does not list says why */
+	FILE *lg = fopen("/dev_hdd0/tmp/prism_card.log", "a");
 
 	for (d = 0; d < 3 + 8; d++)
 	{
@@ -335,14 +342,25 @@ static void scan_ps3_cards(void)
 			x.where = (u8)(3 + d - 3);
 			x.slot = 0;
 		}
+		why[0] = 0;
 		if (exc_open(&dv, why, sizeof why) == 0)
 		{
+			int n3 = n_games[P_PS3], np = n_games[P_PSP], n1 = n_games[P_PS1];
+
 			exw_list(&dv, "PS3ISO", ps3x_cb, &x, why, sizeof why);
 			exw_list(&dv, "PSPISO", pspx_cb, &x, why, sizeof why);	/* v0.82 */
 			exw_list(&dv, "PSXISO", psxx_cb, &x, why, sizeof why);	/* v0.82 / 1.00 */
 			exc_close();
+			if (lg && d >= 3)
+				fprintf(lg, "usb %d (device %llx): %u sectors, exFAT volume: PS3 %d, PSP %d, PS1 %d\n", d - 3,
+					(unsigned long long)card_dev, (unsigned)dv.sectors, n_games[P_PS3] - n3, n_games[P_PSP] - np,
+					n_games[P_PS1] - n1);
 		}
+		else if (lg && d >= 3)
+			fprintf(lg, "usb %d (device %llx): %s\n", d - 3, (unsigned long long)card_dev, why[0] ? why : "no exFAT volume");
 	}
+	if (lg)
+		fclose(lg);
 	card_dev = keep;
 }
 
@@ -648,7 +666,9 @@ static void scan_fs_ps2(const char *dir, int where)
 			continue;
 		memset(g, 0, sizeof(*g));
 		snprintf(g->path, sizeof(g->path), "%s/%s", dir, e.d_name);
-		if (sysFsStat(g->path, &st) != 0 || (st.st_mode & 0170000) == 0040000 || has_marker(g->path))
+		/* 0.86: OPL for Prism's carrier ("Prism OPL.iso") by name too, as well as by its marker: started as a plain PS2
+		 * game it runs OPL with no card (SHIPSET_086.md section 3). The PS2 list has an OPL entry per card instead */
+		if (opl_is_carrier(g->path) || sysFsStat(g->path, &st) != 0 || (st.st_mode & 0170000) == 0040000 || has_marker(g->path))
 			continue;
 		snprintf(g->name, sizeof(g->name), "%s", e.d_name);
 		g->size = st.st_size;
@@ -705,6 +725,9 @@ void games_scan(void)
 		snprintf(p, sizeof p, "%s/PS2ISO", dev_path[i]);
 		scan_fs_ps2(p, (int)i);		/* v0.78 */
 	}
+	/* 0.86: OPL for Prism, one entry per card slot with PS2 games (opl_core.h), on a CECHA / CECHB / CECHC / CECHE whose
+	 * package carries OPL. In GAMES_LIST too: the XMB face starts them through the app's request (main.c start_req_read) */
+	n_games[P_PS2] = opl_add_entries(games[P_PS2], n_games[P_PS2], MAX_GAMES, opl_emu_offered(), OPL_ISO_SIZE);
 	scan_disc_and_shortcuts();	/* v0.15 */
 }
 
@@ -715,4 +738,33 @@ const char *where_name(int where)
 	if (where == 1)	/* v0.63: the card read raw: in whichever slot scan_ps2 found it */
 		return card_dev == ST_DEV_MS ? "MS" : card_dev == ST_DEV_CF ? "CF" : "SD";
 	return where >= 0 && where < (int)(sizeof n / sizeof n[0]) ? n[where] : "?";
+}
+
+/* 1.00 (Bananafuzzbuddy, 11-28: the face "says there are no PS3 games though and only 1 ps1 game"): the XMB face listed only
+ * webMAN's games, and webMAN sees neither the card read raw nor any exFAT volume. So after every scan the app writes its
+ * own lists for the face (lr/vshplug face/face_shim.c reads them):
+ *     PRISMGAMES1<TAB><app version>
+ *     G<TAB>plat<TAB>kind<TAB>where<TAB>slot<TAB>exfat<TAB>size<TAB>id<TAB>name<TAB>path      (plat 0 PS1 1 PS2 2 PS3 3 PSP)
+ * A game whose name or path holds a tab or a line end is left out. Written whole each time. */
+void games_list_write(void)
+{
+	FILE *f = fopen(GAMES_LIST, "w");
+	int p, i, n = 0;
+
+	if (!f)
+		return;
+	fprintf(f, "PRISMGAMES1\t%s\n", APP_VERSION);
+	for (p = 0; p < N_PLAT; p++)
+		for (i = 0; i < n_games[p]; i++)
+		{
+			const game_t *g = &games[p][i];
+
+			if (strpbrk(g->name, "\t\r\n") || strpbrk(g->path, "\t\r\n") || strpbrk(g->id, "\t\r\n"))
+				continue;
+			fprintf(f, "G\t%d\t%u\t%u\t%u\t%u\t%llu\t%s\t%s\t%s\n", p, g->kind, g->where, g->slot, g->exfat,
+				(unsigned long long)g->size, g->id, g->name, g->path);
+			n++;
+		}
+	fclose(f);
+	(void)n;
 }

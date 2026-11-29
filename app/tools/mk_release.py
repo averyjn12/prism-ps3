@@ -28,6 +28,8 @@ with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
     # GPL-3.0: the licence and the credits go with every copy; the source is the repository
     z.writestr("LICENSE.txt", open(os.path.join(app, "LICENSE"), encoding="utf-8").read())
     z.writestr("NOTICE.txt", open(os.path.join(app, "NOTICE.md"), encoding="utf-8").read())
+    # 0.86: the package carries OPL for Prism (Prism OPL.iso, AFL-3.0); NOTICE.txt names this licence file
+    z.write(os.path.join(app, "..", "opl", "LICENSE_OPL_AFL-3.0.txt"), "LICENSE_OPL_AFL-3.0.txt")
 
 notes = os.path.join(app, "out", "RELEASE_NOTES_%s.md" % ver)
 # 2026-11-27: a second run kept wiping the "what is new" text already written for this version: it is kept now

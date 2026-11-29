@@ -22,6 +22,7 @@ int  setup_install(char *msg, int n);	/* 0 = done; msg says what happened either
 int  setup_refresh(char *msg, int n);	/* v0.82: a set-up console gets this app's helper at start; files refreshed, or -1 */
 int  setup_remove(char *msg, int n);
 int  ps2_ready(char *why, int n);	/* 1 = a PS2 start from the card can work right now */
+const char *setup_helper_path(void);	/* 0.86: the normal helper on the hard disk, the one onxmb.bat maps (opl.c) */
 void tinytees_install(void);		/* once per install: Tiny Tees in /dev_hdd0/PS2ISO */
 int  tinytees_cover(void);		/* v0.59: every start, after art_load: its cover, if it has none */
 int  wm_shortcuts_add(char *msg, int n);	/* v0.55: the card's PS2 games in webMAN's list (SETTINGS) */
@@ -40,4 +41,5 @@ extern uint64_t t_main_s, t_intro_s;	/* v0.32: when main() began and the intro r
 int names_clean(void);
 int names_clean_set(int on);
 int wm_shortcuts_restyle(int was_clean, char *msg, int n);
+int wm_shortcuts_migrate(char *msg, int n);	/* 11-28: clean shortcuts get the title ID in front, once */
 #endif

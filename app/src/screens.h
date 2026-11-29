@@ -65,10 +65,14 @@ void progress(const void *g, const char *head, const char *title, float done, co
 void progress_draw(const void *g, const char *head, const char *title, float done, const char *what);	/* 1.00: busy.c */
 extern int ui_names_clean;	/* 1.00: Settings "Game names: clean" (setup.c names_clean); ui_prepare uses it */
 int name_without_id(const char *in, char *out, int n);
+int wm_clean_name(const char *file, const char *id, char *out, int n);	/* 11-28: "SLUS_212.69.<name>.iso" for webMAN */
 
 void ui_ask_delete(const char *what);	/* main.c, after game_del_plan(): the first of the two questions */
 void ui_open_settings(void);
 void ui_home_go(int tile);		/* 0 PS1, 1 PS2, 2 PSP, 3 PS3, 4 MEMORY CARD, 5 SETTINGS */
+extern int ui_home_tiles;	/* 1.00: HOME's tiles shown (6; the XMB face 4: no Memory Card, no Settings) */
+extern int ui_backdrop_every;	/* 11-28: the whole backdrop redrawn once every N 1/60 s, copied between (1; the face 6) */
+int ui_home_quiet(void);	/* 1.00: HOME with nothing over it (the XMB face's bar takes Up only then) */
 
 /* settings.c */
 void settings_open(void);

@@ -26,6 +26,12 @@ Entertainment Inc. Prism contains no Sony artwork, logos or sounds.
 | BearSSL 0.6 (HTTPS for the Game covers page) | not included: `third_party/build_bearssl.sh` builds it, and it is linked into the app | Thomas Pornin, bearssl.org | MIT |
 | Certificate trust anchors | not included: made at build time from the build machine's Mozilla CA bundle | Mozilla | MPL-2.0 |
 | Cover sources | `app/setup/cover_sources.txt` lists the public collections the console looks in when the player asks; Prism includes no covers but Tiny Tees' own | xlenore's PS2 and PS1 cover sets, CosmicScale's PSBBN art database, aldostools' resources | each collection's own terms |
+| OPL for Prism (`Prism OPL.iso`, in the package since 0.86) | `opl/` (`opl_patch/`, `prism_bd/`, `prism_bd_ig/`, the build and carrier scripts) | Open PS2 Loader by the Open PS2 Loader developers, modified for Prism | Academic Free License 3.0 (`opl/LICENSE_OPL_AFL-3.0.txt`); a separate program shipped beside the GPL-3.0 helper |
+
+OPL for Prism (Prism OPL.iso) is Open PS2 Loader by the Open PS2 Loader developers
+(github.com/ps2homebrew/Open-PS2-Loader, commit b3a2199795fe89ba7e2dd7b843354472dff2c3eb), modified for Prism
+(opl_patch/, prism_bd/). Academic Free License 3.0 (LICENSE_OPL_AFL-3.0.txt); the changes are under the same
+licence. Source: OPL at that commit plus opl_patch/apply_prism.py. OPL's authors: OPL's CREDITS.
 
 How the disc drive is read was learned from, and each command is cited in `app/src/drive.c` to:
 the Cobra library ("cobralib") as shipped in ManaGunZ (Zarh) and webMAN MOD, multiMAN (deanK),

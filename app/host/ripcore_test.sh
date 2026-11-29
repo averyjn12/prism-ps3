@@ -84,7 +84,7 @@ cmp -s "$W/mnt/PS2ISO/$CDN" "$W/cd.expect" && ok "exfat-fuse reads the CD copy b
 cmp -s "$W/mnt/PS2ISO/$DVDN" "$W/big.iso" && ok "exfat-fuse reads the DVD copy back: it is the ISO" || bad "DVD copy reads back different"
 umnt
 TREE="$HERE/../../tree/ps2emu_stage2/prism"
-if gcc -O2 -w -DPRISM_LR=5 -DPS2GXEMU -I"$SRC" -I"$SRC/stub" -I"$TREE" "$HERE/fsport_host.c" "$HERE/fsprobe.c" "$TREE/lr_fs.c" -o "$W/fsprobe" 2>"$W/fsprobe.err"; then
+if gcc -O2 -w -DPRISM_LR=5 -DPS2GXEMU -DLR_APP -I"$SRC" -I"$SRC/stub" -I"$TREE" "$HERE/fsport_host.c" "$HERE/fsprobe.c" "$TREE/lr_fs.c" -o "$W/fsprobe" 2>"$W/fsprobe.err"; then
 	"$W/fsprobe" "$W/card.img" list > "$W/list.txt" 2>/dev/null
 	grep -q "Tiny Tees ($WANT).bin" "$W/list.txt" && grep -q "Tiny Tees ($WANT).iso" "$W/list.txt" && ok "Prism's card reader lists both copies" || bad "lr_fs list: $(head -5 $W/list.txt)"
 	"$W/fsprobe" "$W/card.img" cat "/PS2ISO/$CDN" 2>/dev/null | cmp -s - "$W/cd.expect" && ok "Prism's card reader reads the CD copy exactly" || bad "lr_fs reads the CD copy differently"

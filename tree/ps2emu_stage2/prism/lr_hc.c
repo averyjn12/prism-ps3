@@ -739,9 +739,9 @@ int lr_hc_in2_start(u32 off1, u32 len1, u32 off2, u32 len2)
 	u32 *h = QH(LR_Q_IN), done = 0;
 	int n = 0, r;
 
-	if (!attached || broken || pend_n || !len1 || !len2 || len2 > TD_MAX || off1 + len1 > LR_DMA_SZ ||
-		off2 + len2 > LR_DMA_SZ || ((off1 | off2) & 3))
-		return LR_E_STATE;
+	if (!attached || broken || pend_n || !len1 || len2 > TD_MAX || off1 + len1 > LR_DMA_SZ ||
+		(len2 && off2 + len2 > LR_DMA_SZ) || ((off1 | (len2 ? off2 : 0)) & 3))
+		return LR_E_STATE;	/* len2 0: the data stage alone (G1W streams; the status comes later) */
 	while (done < len1)
 	{
 		u32 chunk = len1 - done;
@@ -751,7 +751,7 @@ int lr_hc_in2_start(u32 off1, u32 len1, u32 off2, u32 len2)
 		n++;
 		done += chunk;
 	}
-	if (n + 1 > N_TD)
+	if (n + (len2 ? 1 : 0) > N_TD)
 		return LR_E_STATE;
 
 	r = alive();
@@ -771,10 +771,11 @@ int lr_hc_in2_start(u32 off1, u32 len1, u32 off2, u32 len2)
 
 		if (chunk > TD_MAX)
 			chunk = TD_MAX;
-		td_fill(n, PID_IN, 0, bus_of(lr_dma + off1 + done), chunk, 0);
+		td_fill(n, PID_IN, 0, bus_of(lr_dma + off1 + done), chunk, !len2 && done + chunk == len1);
 		done += chunk;
 	}
-	td_fill(n++, PID_IN, 0, bus_of(lr_dma + off2), len2, 1);
+	if (len2)
+		td_fill(n++, PID_IN, 0, bus_of(lr_dma + off2), len2, 1);
 
 	pend_n = (u32)n;
 	pend_off1 = off1;
@@ -858,7 +859,8 @@ int lr_hc_in2_poll(u32 timeout_ms, int wait)
 	{
 		if (!(lr_hc_rawin_off && pend_off1 == lr_hc_rawin_off))
 			swap_words(lr_dma + pend_off1, pend_len1);
-		swap_words(lr_dma + pend_off2, pend_len2);
+		if (pend_len2)
+			swap_words(lr_dma + pend_off2, pend_len2);
 	}
 	return r;
 }

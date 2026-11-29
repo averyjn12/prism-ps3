@@ -73,6 +73,31 @@ WANT_A="$(cat "$HERE/../out/lr_hw5a.tested")"
 HAVE_A="$(sha256sum "$HERE/../out/lr_hw5a.bin" | cut -c1-64)"
 if [ "$WANT_A" != "$HAVE_A" ]; then echo "lr_hw5a.bin is not the tested build ($HAVE_A vs $WANT_A)"; exit 1; fi
 cp "$HERE/../out/lr_hw5a.bin" "$B/pkg/USRDIR/setup/prism_stage2_a01.bin"
+# 0.86: OPL for Prism (src/opl.c), from the OPL owner's ship set lr/opl/carrier/out/release_086 (SHIPSET_086.md): the
+# two OPL helpers pinned like lr_g5.bin, by lr/out/lr_opl_3e_g5.tested and lr_opl_3e_hw.tested, and the carrier
+# "Prism OPL.iso" by its sha256. The 11-28 opl3c pair (lr/out/lr_opl_g5.tested, lr_opl_hw.tested) is refused: its
+# in-game driver hangs GTA SA with streams. src/opl_core.c / opl_core.h pin the same hashes (checked at every OPL
+# start on the console): they must agree with the pins here.
+OPL_SHIP="${OPL_SHIP:-$HERE/../opl/carrier/out/release_086}"
+OPL_ISO_SHA="61cdc7d2bf6b976e0e95b63b0407587d108cf16fbb29c913be0c761ae13439f0"
+for k in g5:gx hw:hw; do
+    T="${k%%:*}"; D="${k#*:}"
+    WANT_O="$(cat "$HERE/../out/lr_opl_3e_$T.tested")"
+    OLD_O="$(cat "$HERE/../out/lr_opl_$T.tested")"
+    HAVE_O="$(sha256sum "$OPL_SHIP/lr_opl_3e_$T.bin" | cut -c1-64)"
+    [ "${#WANT_O}" = 64 ] && [ "${#OLD_O}" = 64 ] || { echo "lr_opl_3e_$T.tested / lr_opl_$T.tested are not 64 hex digits"; exit 1; }
+    if [ "$WANT_O" = "$OLD_O" ] || [ "$HAVE_O" = "$OLD_O" ]; then echo "lr_opl_3e_$T: that is the superseded opl3c build: refused"; exit 1; fi
+    if [ "$WANT_O" != "$HAVE_O" ]; then echo "lr_opl_3e_$T.bin is not the tested build ($HAVE_O vs $WANT_O)"; exit 1; fi
+    grep -q "\"$WANT_O\"" "$HERE/src/opl_core.c" || { echo "src/opl_core.c does not pin lr_opl_3e_$T's tested sha256"; exit 1; }
+    grep -q "\"$OLD_O\"" "$HERE/src/opl_core.c" && { echo "src/opl_core.c pins the opl3c build"; exit 1; }
+    cp "$OPL_SHIP/lr_opl_3e_$T.bin" "$B/pkg/USRDIR/setup/prism_opl_$D.bin"
+done
+HAVE_I="$(sha256sum "$OPL_SHIP/Prism OPL.iso" | cut -c1-64)"
+if [ "$HAVE_I" != "$OPL_ISO_SHA" ]; then echo "Prism OPL.iso is not the ship set's carrier ($HAVE_I)"; exit 1; fi
+grep -q "#define OPL_ISO_SHA\s*\"$OPL_ISO_SHA\"" "$HERE/src/opl_core.h" || { echo "src/opl_core.h does not pin the carrier's sha256"; exit 1; }
+[ "$(stat -c %s "$OPL_SHIP/Prism OPL.iso")" = "$(sed -n 's/^#define OPL_ISO_SIZE\s*\([0-9]*\)ULL.*/\1/p' "$HERE/src/opl_core.h")" ] \
+    || { echo "src/opl_core.h OPL_ISO_SIZE is not the carrier's size"; exit 1; }
+cp "$OPL_SHIP/Prism OPL.iso" "$B/pkg/USRDIR/setup/opl.iso"
 # v0.55: the two webMAN shortcut templates (setup.c wm_shortcuts_add) = bench/lr_title.py build_template
 python3 "$HERE/../app_a01/tools/mk_templates.py" "$B/pkg/USRDIR/setup"
 for t in tpl_dvd.iso tpl_cd.iso; do

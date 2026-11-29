@@ -35,6 +35,7 @@
 #include "setup.h"
 #include "check.h"
 #include "webman.h"
+#include "opl.h"	/* 0.86 */
 
 #define APP_SETUP	"/dev_hdd0/game/PRSM00001/USRDIR/setup"
 /* v0.54: on a CECHA / CECHB (chk.a01) the A01 helper (lr/out/lr_hw5a.bin since v0.82; lr_hw5k11 before; built for ps2_emu) is
@@ -84,6 +85,13 @@ static const char *map_full(void)	/* MAP_LINE DST_STAGE2 */
 }
 
 setup_t su;
+
+/* 0.86: the normal helper's place on the hard disk, which onxmb.bat maps (opl.c maps it back after an OPL start that
+ * did not happen) */
+const char *setup_helper_path(void)
+{
+	return DST_STAGE2;
+}
 
 static void wm_shortcuts_remove(void);	/* v0.55, below */
 
@@ -735,6 +743,19 @@ int setup_install(char *msg, int n)
 	}
 	if (exists(SRC_COVER) && same_file(SRC_COVER, DST_COVER) != 1)
 		copy_verify(SRC_COVER, DST_COVER);
+	if (opl_emu_offered())
+	{
+		/* 0.86: OPL for Prism's helper and carrier too. Not a refusal: every OPL start checks them again (opl.c) */
+		char ow[160];
+		FILE *lg = fopen("/dev_hdd0/tmp/prism_setup.log", "a");
+		int orr = opl_files(ow, sizeof ow);
+
+		if (lg)
+		{
+			fprintf(lg, "setup: OPL files %d%s%s\n", orr, orr ? ": " : "", orr ? ow : "");
+			fclose(lg);
+		}
+	}
 	sysFsUnlink(REMOVED);
 
 	if (su.state == SU_BENCH)
@@ -818,6 +839,7 @@ int setup_remove(char *msg, int n)
 		sysFsUnlink(DST_CARRIER);
 	if (exists(SRC_COVER) && same_file(SRC_COVER, DST_COVER) == 1)
 		sysFsUnlink(DST_COVER);
+	opl_remove();	/* 0.86: OPL for Prism's carrier and helpers */
 	snprintf(t, sizeof t, "%llu\n", (unsigned long long)now_s());
 	write_all(REMOVED, t, (int)strlen(t));
 	setup_read();
@@ -949,20 +971,35 @@ static void wmsc_marker_path(const char *dst, char *out, int n)
 		snprintf(out, n, "%s", p);
 }
 
-/* where the game's shortcut lives: SDCARD/<file name> as before, or clean: _/<file name without its title ID>; a
- * clean name another card game's shortcut already holds keeps the full file name */
-static void wmsc_path(const game_t *g, int clean, char *out, int n)
+/* 1.00's clean name: _/<file name without its title ID> (0: the name has no leading ID, the full name is used) */
+static int wmsc_path_v100(const game_t *g, char *out, int n)
 {
 	const char *nm = leaf_of(g->path), *dot = strrchr(nm, '.');
-	char base[208], rest[208], other[208];
+	char base[208], rest[208];
+
+	snprintf(base, sizeof base, "%.*s", dot ? (int)(dot - nm) : (int)strlen(nm), nm);
+	if (!name_without_id(base, rest, sizeof rest))
+		return 0;
+	snprintf(out, n, "%s/%s%s", WMSC_DIR_CLEAN, rest, dot ? dot : "");
+	return 1;
+}
+
+/* where the game's shortcut lives: SDCARD/<file name> as before, or clean: _/<ID>.<name without its ID>.<ext> (11-28:
+ * the image's own title ID in webMAN's prefix form, screens.c wm_clean_name, so webMAN shows it under the title and
+ * cuts it off the title), else 1.00's _/<name without its ID>; a clean name another card game's shortcut already holds
+ * keeps the full file name */
+static void wmsc_path(const game_t *g, int clean, char *out, int n)
+{
+	const char *nm = leaf_of(g->path);
+	char idn[230], other[208];
 
 	snprintf(out, n, "%s/%s", clean ? WMSC_DIR_CLEAN : WMSC_DIR, nm);
 	if (!clean)
 		return;
-	snprintf(base, sizeof base, "%.*s", dot ? (int)(dot - nm) : (int)strlen(nm), nm);
-	if (!name_without_id(base, rest, sizeof rest))
+	if (wm_clean_name(nm, g->id, idn, sizeof idn))
+		snprintf(out, n, "%s/%s", WMSC_DIR_CLEAN, idn);
+	else if (!wmsc_path_v100(g, out, n))
 		return;
-	snprintf(out, n, "%s/%s%s", WMSC_DIR_CLEAN, rest, dot ? dot : "");
 	if (exists(out) && wmsc_is_ours(out))
 	{
 		wmsc_marker_path(out, other, sizeof other);
@@ -1219,6 +1256,72 @@ static void wm_shortcuts_remove(void)
 	wm_get("/refresh.ps3", resp, sizeof resp);
 }
 
+/* 11-28: a clean shortcut of this card game under an EARLIER name (1.00's _/<name without its ID>, or the full file
+ * name), ours, starting this very card file (its marker's path), and not where wmsc_path puts it now: 1 and its path */
+static int wmsc_clean_old(const game_t *g, char *out, int n)
+{
+	char cur[260], cand[2][260], other[260];
+	int k, c = 0;
+
+	wmsc_path(g, 1, cur, sizeof cur);
+	if (wmsc_path_v100(g, cand[c], sizeof cand[c]))
+		c++;
+	snprintf(cand[c++], sizeof cand[0], "%s/%s", WMSC_DIR_CLEAN, leaf_of(g->path));
+	for (k = 0; k < c; k++)
+	{
+		if (!strcmp(cand[k], cur) || !exists(cand[k]) || !wmsc_is_ours(cand[k]))
+			continue;
+		wmsc_marker_path(cand[k], other, sizeof other);
+		if (strcmp(other, g->path))
+			continue;
+		snprintf(out, n, "%.259s", cand[k]);
+		return 1;
+	}
+	return 0;
+}
+
+/* 11-28: once per start, with the setting on: each card game's clean shortcut under an earlier name gets its new one
+ * (the title ID in front, for webMAN's ID line under the title). The new one is made FIRST; the old one goes only once
+ * the new one is there and ours, so a failure leaves the game its old shortcut. Returns how many moved (-1: some could
+ * not be); "msg" says so for the HOME note, or is empty. */
+int wm_shortcuts_migrate(char *msg, int n)
+{
+	char old[260], cur[260], resp[200], m[220];
+	int i, moved = 0, bad = 0;
+
+	msg[0] = 0;
+	if (!names_clean())
+		return 0;
+	wmsc_norefresh = 1;
+	for (i = 0; i < n_games[P_PS2]; i++)
+	{
+		const game_t *g = &games[P_PS2][i];
+
+		if (g->where != 1 || g->kind >= 4 || !wmsc_clean_old(g, old, sizeof old))
+			continue;
+		wmsc_path(g, 1, cur, sizeof cur);
+		if (!exists(cur))
+		{
+			m[0] = 0;
+			wm_shortcut_one(g, 1, m, sizeof m);
+		}
+		if (exists(cur) && wmsc_is_ours(cur))
+		{
+			sysFsUnlink(old);
+			moved++;
+		}
+		else
+			bad++;
+	}
+	wmsc_norefresh = 0;
+	if (moved)
+		wm_get("/refresh.ps3", resp, sizeof resp);
+	if (bad)
+		snprintf(msg, n, "%d webMAN shortcut%s now show%s the game's code under the title; %d could not be renamed.",
+			moved, moved == 1 ? "" : "s", moved == 1 ? "s" : "", bad);
+	return bad ? -1 : moved;
+}
+
 /* 1.00: the setting changed: every card game that has a shortcut in the old style gets one in the new style instead.
  * Only games on a card read now are moved (a shortcut of a game not on the card stays as it is, and still starts it). */
 int wm_shortcuts_restyle(int was_clean, char *msg, int n)
@@ -1234,8 +1337,8 @@ int wm_shortcuts_restyle(int was_clean, char *msg, int n)
 		if (g->where != 1 || g->kind >= 4)
 			continue;
 		wmsc_path(g, was_clean, old, sizeof old);
-		if (!exists(old) || !wmsc_is_ours(old))
-			continue;
+		if ((!exists(old) || !wmsc_is_ours(old)) && !(was_clean && wmsc_clean_old(g, old, sizeof old)))
+			continue;	/* 11-28: a clean one under an earlier name moves too */
 		sysFsUnlink(old);
 		m[0] = 0;
 		if (wm_shortcut_one(g, 1, m, sizeof m) == 0 && wm_shortcut_has(g))

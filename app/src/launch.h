@@ -12,11 +12,12 @@ typedef struct
 	int ppsspp;		/* v0.69: PPSSPP is being started; 1 = the game is chosen in its own list, 2 = (v0.80) it starts the game itself */
 } spawn_t;
 
-int launch_ps2_now(void);	/* returns only if lv2 refuses */
+int launch_ps2_now(void);	/* returns only if nothing was sent (ps2cap.h PS2CAP_NOT_SENT: no valid capture) or lv2 refuses */
 
 void launch_disarm(void);
 void launch_cancel(void);	/* drop a v0.3 start request that was never run */
 int  launch_prepare(int plat, const game_t *g, spawn_t *sp, char *why, int why_n);
+int  launch_mount(const char *path, char *why, int why_n);	/* 0.86: webMAN's /mount_ps3 of path (opl.c); 0 = mounted */
 
 /* v0.61: the PSP launcher a game starts with (USRDIR/psp_launcher.txt) */
 #define PSPL_MINIS_	1		/* "PSP Launcher", PSPM66820 (minis) */

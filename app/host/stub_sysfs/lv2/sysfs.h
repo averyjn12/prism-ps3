@@ -43,4 +43,7 @@ s32 sysFsChmod(const char *path, s32 mode);
 s32 sysFsOpendir(const char *path, s32 *fd);
 s32 sysFsGetDirectoryEntries(s32 fd, sysFSDirectoryEntry *entries, u32 size, u32 *count);
 s32 sysFsClosedir(s32 fd);
+/* 0.86: ps2cap.c (host/ps2cap_test.c) */
+s32 sysFsLseek(s32 fd, s64 offset, s32 whence, u64 *position);
+s32 sysFsUnlink(const char *path);
 #endif

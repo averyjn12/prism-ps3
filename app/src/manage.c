@@ -278,6 +278,11 @@ static int plan(int plat, const game_t *g, char *why, int n)
 		snprintf(why, n, "That is the disc (or its shortcut): nothing on a storage device to delete");
 		return -1;
 	}
+	if (g->kind == KIND_OPL)
+	{
+		snprintf(why, n, "That is OPL for Prism, not a game: Settings, Remove the PS2 setup takes it off");	/* 0.86 */
+		return -1;
+	}
 	if ((plat == P_PS3 || plat == P_PSP || plat == P_PS1) && g->exfat)
 	{
 		/* v0.82: a PS3 ISO (1.00: a PSP ISO or a PS1 image too) on a card's or USB drive's exFAT volume (games.c scan_ps3_cards): GameOS cannot see it, so it is taken out

@@ -2089,6 +2089,11 @@ int copy_game(unsigned (*pad)(void), int plat, const game_t *g, char *msg, int m
 
 	last_result = 0;
 	stop = 0;
+	if (g->kind == KIND_OPL)
+	{
+		snprintf(msg, msg_n, "OPL for Prism is not a game: nothing to copy");	/* 0.86 */
+		return -1;
+	}
 	if (slot_bad_msg(slot_of_game(g), "Not copied", msg, msg_n))	/* v0.65: the copy would carry the slot's damage */
 		return -1;
 	if (plat == P_PS2 && g->where == 1 && g->kind < 4)

@@ -58,7 +58,8 @@ static struct
 static struct
 {
 	u32 calls, sectors, min_sec, max_sec, card_cmds, hit, fetched, n_short, n_long, pf_started, pf_used, pf_failed;
-	u64 busy, card, first, last, copy, g_short, g_long, pf_wait;
+	u32 st_opened, st_drained, st_failed, st_dropped;
+	u64 busy, card, first, last, copy, g_short, g_long, pf_wait, st_wait;
 } sp;
 static u8 sp_clear;
 
@@ -69,6 +70,16 @@ static u8 cache_on, c_ok, synth, fused, pf_on, pf_pend;
 static u32 pf_lba, pf_n;
 static u8 c_pf;	/* the cache line came from a prefetch and no call has used it yet */
 static u32 c_lba, c_n;
+
+/* G1W stream (tuning bit 10, lr.h): a READ(10) whose data stage is open. The device sends block s_next next and
+ * s_left blocks are still to come; s_pend: a piece of s_pn blocks is in flight into the card buffer.
+ * opl3e (G1X on the E01, 11-28): by default a stream is ONE READ for the rest of one emulator call, ended inside
+ * it: the PS3's reader drops a READ whose data waits ~20-200 ms between calls (a STALL in the data stage), and a
+ * jump never has anything to drain. s_span (bits 11-14 set) keeps G1W's streams across calls: opened only for a
+ * call that carries on where the last one ended (last_end), so random reads cost what they did. */
+static u8 st_on, s_open, s_pend, s_span, s_drops;	/* s_drops: in a row, no good stream between */
+static u32 s_next, s_left, s_pn, s_len = LR_OPL_ST_MIN, s_max = LR_OPL_ST_MAX_DEF;
+static u64 last_end = ~0ULL;
 
 static int starts(const char *s, const char *key)
 {
@@ -209,6 +220,57 @@ static void put32(u8 *p, u32 v)
 	p[3] = (u8)(v >> 24);
 }
 
+#if defined(LR_OPL_TRACE)
+/* G2 diagnosis (11-28): on the E01 OPL listed no games with this helper running, and the log's counters
+ * cannot say why (DESIGN.md "G2 console try 2"). Every PS2 read past the carrier is recorded in
+ * LR_TRACE_FILE, written at once (open, write, close: the session may end at any moment). The file must
+ * pre-exist at LR_TRACE_SZ bytes or nothing is written (writes are in place and never grow it):
+ *     0 .. 32 KB     512 records of 48 bytes: seq, kind, sector, bytes, window, ms, slot, carrier reads so far,
+ *                    then the first 16 bytes served (kind 1 window, 2 command, 3 tuning, 4 outside every
+ *                    region: zeroes)
+ *     32 KB ..       112 slots: the first 2048 bytes served by each of the first 112 window reads */
+#define LR_TRACE_FILE	"/tmp/prism_opl_trace.bin"
+#define LR_TRACE_RECS	512u
+#define LR_TRACE_SLOTS	112u
+#define LR_TRACE_SZ	(32768u + LR_TRACE_SLOTS * 2048u)
+static u32 tr_seq, tr_slots, tr_carrier;
+
+static void trace(u32 kind, u64 sec, u32 bytes, const u8 *data)
+{
+	u8 rec[48];
+	u32 i, slot = 0xffffffffu;
+	int fd;
+
+	if (tr_seq >= LR_TRACE_RECS)
+		return;
+	if (kind == 1 && tr_slots < LR_TRACE_SLOTS)
+		slot = tr_slots++;
+	memset(rec, 0, sizeof(rec));
+	put32(rec, tr_seq);
+	put32(rec + 4, kind);
+	put32(rec + 8, (u32)sec);
+	put32(rec + 12, bytes);
+	put32(rec + 16, cur_k);
+	put32(rec + 20, (u32)(lr_tb() / LR_TB_PER_MS));
+	put32(rec + 24, slot);
+	put32(rec + 28, tr_carrier);
+	for (i = 0; i < 16 && i < bytes; i++)
+		rec[32 + i] = data[i];
+	fd = ufs_open(0, LR_TRACE_FILE);
+	if (fd >= 0)
+	{
+		if (lr_file_size(fd) >= LR_TRACE_SZ)
+		{
+			ufs_write(fd, (u64)tr_seq * 48, rec, sizeof(rec));
+			if (slot != 0xffffffffu)
+				ufs_write(fd, 32768 + (u64)slot * 2048, (void *)data, bytes < 2048 ? bytes : 2048);
+		}
+		ufs_close(fd);
+	}
+	tr_seq++;
+}
+#endif
+
 static void header(u8 *p)
 {
 	u64 blocks = card_ready ? (u64)lr_blk_count : 0;
@@ -256,6 +318,11 @@ static void header(u8 *p)
 	put32(p + 184, sp.pf_used);
 	put32(p + 188, (u32)(sp.pf_wait * 1000 / LR_TB_PER_MS));
 	put32(p + 192, sp.pf_failed);
+	put32(p + 196, sp.st_opened);
+	put32(p + 200, sp.st_drained);
+	put32(p + 204, sp.st_failed);
+	put32(p + 208, (u32)(sp.st_wait * 1000 / LR_TB_PER_MS));
+	put32(p + 212, sp.st_dropped);
 	sp_clear = 1;	/* the step ends with the call that carries this header */
 }
 
@@ -269,12 +336,10 @@ static int bring_up(int first);
  * one per call), and the card is brought up again with card_fill's retries. A reset that fails, or brings back a
  * different medium, marks the card DEAD so the header says so: G1U on the E01 (11-28) had a failed reset leave
  * the block count at 0 with the header still "ready", and the window served zeroes nobody could tell from data. */
-static void pf_recover(void)
+static void card_recover(const char *why)
 {
 	int r = 1, tries;
 
-	pf_on = 0;
-	lr_log("opl: prefetch off until the tuning is set again\n");
 	for (tries = 0; r && tries < MAX_RECOVER; tries++)
 	{
 		r = bring_up(0);
@@ -289,11 +354,18 @@ static void pf_recover(void)
 	{
 		card_ready = 0;
 		card_r = r;
-		lr_log("opl: card DEAD after a failed prefetch (%d); the window serves zeroes\n", r);
+		lr_log("opl: card DEAD after a failed %s (%d); the window serves zeroes\n", why, r);
 		lr_log_flush();
 	}
 	else
 		st.recov++;
+}
+
+static void pf_recover(void)
+{
+	pf_on = 0;
+	lr_log("opl: prefetch off until the tuning is set again\n");
+	card_recover("prefetch");
 }
 
 static void pf_begin(u32 lba)
@@ -351,6 +423,163 @@ static void pf_finish(void)
 	c_pf = 1;
 }
 
+/* ---------------------------------------------------------------- G1W: one card READ across many calls */
+
+/* After a stream failure: no stream is open any more (whatever the device thinks), streaming stays off until the
+ * tuning is set again (one failure costs one reset), and the card is brought up again (dead if that fails). */
+static void st_fail(const char *what, int r)
+{
+	sp.st_failed++;
+	st.errs++;
+	if (sp.st_failed <= 4)
+		lr_log("opl: stream %s failed %d (block %x, %u to come); streaming off until the tuning is set again\n", what, r,
+			s_next, s_left);
+	s_open = s_pend = 0;
+	c_ok = 0;
+	st_on = 0;
+	card_recover("stream");
+}
+
+/* The reader gave up on the open stream: a STALL in its data stage (the PS3's GL819 does that to a READ whose data
+ * waits too long, G1X 11-28). Its status is read the BOT way (lr_blk_stream_end clears the halt, then reads the
+ * CSW); when that works the stream is simply over: the caller reads on plain, streaming stays on, no reset.
+ * 1 = handled, 0 = not a drop (or the status could not be read: the caller's st_fail recovers the card). */
+static int s_dropped(int r)
+{
+	int e;
+
+	if (r != LR_E_STALL)
+		return 0;
+	s_open = s_pend = 0;
+	c_ok = 0;
+	e = lr_blk_stream_end();
+	if (e < 0)
+		return 0;
+	sp.st_dropped++;
+	if (++s_drops >= 3)
+	{
+		st_on = 0;	/* a reader that drops every stream: plain until the tuning is set again */
+		lr_log("opl: three streams dropped in a row; streaming off until the tuning is set again\n");
+	}
+	if (sp.st_dropped <= 4)
+		lr_log("opl: the reader dropped a stream at block %x (%u to come, status %d); reading on plain\n", s_next,
+			s_left, e);
+	return 1;
+}
+
+/* n blocks of the stream arrived in the card buffer: they become the cache line. At the stream's end its status
+ * is read; a stream the device says it failed leaves no cache line. 0, 1 = failed, < 0 = transport. */
+static int s_took(u32 n)
+{
+	int r = 0;
+
+	sp.fetched += n * 512;
+	c_lba = s_next;
+	c_n = n;
+	s_next += n;
+	s_left -= n;
+	if (!s_left)
+	{
+		s_open = 0;
+		r = lr_blk_stream_end();
+		if (r == 0)
+			s_drops = 0;
+	}
+	c_ok = (r == 0);
+	return r;
+}
+
+/* 64 blocks (32 KB): the emulator's calls (256 KB, G1U) and OPL's in-game reads (multiples of 16 sectors) end on a
+ * piece boundary, so the next piece can be left running when a call ends */
+#define ST_PIECE	64u
+
+static u32 s_piece_n(void)
+{
+	return s_left < ST_PIECE ? s_left : ST_PIECE;
+}
+
+/* the next piece, waited for */
+static int s_piece(void)
+{
+	u32 n = s_piece_n();
+	u64 t0 = lr_tb();
+	int r;
+
+	c_ok = 0;	/* the buffer is being overwritten */
+	r = lr_hc_bulk(LR_Q_IN, LR_OPL_BUF_OFF, n * 512, 5000);
+	if (r == 0)
+		r = s_took(n);
+	sp.card += lr_tb() - t0;
+	return r;
+}
+
+/* the next piece, left running while the emulator works (s_piece_end takes it) */
+static int s_piece_begin(void)
+{
+	u32 n = s_piece_n();
+	int r;
+
+	c_ok = 0;
+	r = lr_hc_in2_start(LR_OPL_BUF_OFF, n * 512, 0, 0);
+	if (r)
+		return r;
+	s_pend = 1;
+	s_pn = n;
+	return 0;
+}
+
+static int s_piece_end(void)
+{
+	u64 t0 = lr_tb();
+	int r;
+
+	s_pend = 0;
+	r = lr_hc_in2_poll(5000, 1);
+	if (r == 0)
+		r = s_took(s_pn);
+	sp.st_wait += lr_tb() - t0;
+	sp.card += lr_tb() - t0;
+	return r;
+}
+
+/* The bus must be free: the piece in flight is taken, the rest of an open stream read and thrown away (the cache
+ * keeps its last piece), its status read. On a failure the stream machinery recovers the card itself. */
+static void s_close(void)
+{
+	int r = 0;
+
+	if (s_pend)
+		r = s_piece_end();
+	while (!r && s_open)
+	{
+		sp.st_drained += s_piece_n();
+		r = s_piece();
+	}
+	if (r && !s_dropped(r))
+		st_fail("drain", r);
+}
+
+/* opens a stream at lba: n blocks (one call's), or with n 0 this run's length (doubling while the run goes on) */
+static int s_open_at(u32 lba, u32 want)
+{
+	u32 n = want ? want : s_len;
+	int r;
+
+	if ((u64)lba + n > lr_blk_count)
+		n = lr_blk_count - lba;
+	r = lr_blk_stream_open(lba, n);
+	if (r)
+		return r;
+	s_open = 1;
+	s_next = lba;
+	s_left = n;
+	sp.st_opened++;
+	sp.card_cmds++;
+	if (!want && s_len < s_max)
+		s_len = (s_len * 2 < s_max) ? s_len * 2 : s_max;
+	return 0;
+}
+
 /* blocks [lba, lba + n) into the card buffer, with re-enumeration on an error. 0 or LR_E_*;
  * on an error the card is marked dead (the window serves zeroes from then on). */
 static int card_fill(u32 lba, u32 n)
@@ -359,6 +588,8 @@ static int card_fill(u32 lba, u32 n)
 	int r, tries;
 
 	pf_finish();
+	if (s_open || s_pend)
+		s_close();	/* G1W: the bus must be free */
 	c_ok = 0;	/* the buffer is being overwritten (and bring-up uses it too) */
 	sp.card_cmds++;
 	r = lr_blk_read(lba, n, LR_OPL_BUF_OFF);
@@ -405,11 +636,18 @@ static int card_fill(u32 lba, u32 n)
 static void set_tune(u32 x)
 {
 	pf_finish();
+	if (s_open || s_pend)
+		s_close();
 	tune = x;
 	cache_on = (u8)(x & 1);
 	synth = (u8)((x >> 7) & 1);
 	fused = (u8)((x >> 8) & 1);
-	pf_on = (u8)(cache_on && ((x >> 9) & 1));
+	st_on = (u8)(cache_on && ((x >> 10) & 1));
+	s_span = (u8)(((x >> 11) & 15) != 0);
+	pf_on = (u8)(cache_on && !st_on && ((x >> 9) & 1));	/* a stream replaces the prefetch */
+	s_max = ((x >> 11) & 15) ? ((x >> 11) & 15) * 512 : LR_OPL_ST_MAX_DEF;
+	s_len = LR_OPL_ST_MIN < s_max ? LR_OPL_ST_MIN : s_max;
+	last_end = ~0ULL;
 	lr_hc_rawin_off = fused ? LR_OPL_BUF_OFF : 0;
 	ra = ((x >> 1) & 63) ? ((x >> 1) & 63) * 8 : LR_OPL_RA_DEF;
 	if (ra > LR_OPL_BUF_SZ / 512)
@@ -456,7 +694,7 @@ static void out_copy(u8 *dst, u32 at, u32 n)
 static int card_read(u64 coff, u8 *buf, u32 len)
 {
 	u64 total = (u64)saved_blocks * 512;	/* the card's size as first found: a reset that changes it marks it dead */
-	int r = 0;
+	int r = 0, seq = (coff == last_end), whole = !((coff | len) & 511), streamed = 0, nost = 0;	/* nost: a drop in this call */
 
 	while (len)
 	{
@@ -464,6 +702,15 @@ static int card_read(u64 coff, u8 *buf, u32 len)
 
 		if (pf_pend)
 			pf_finish();
+		if (s_pend)
+		{
+			r = s_piece_end();
+			if (r && s_dropped(r))
+				nost = 1;
+			else if (r)
+				st_fail("piece", r);
+			r = 0;
+		}
 		if (!card_ready || coff >= total)
 		{
 			memset(buf, 0, len);
@@ -484,9 +731,46 @@ static int card_read(u64 coff, u8 *buf, u32 len)
 				c_pf = 0;
 			}
 		}
+		else if (st_on && whole && s_open && (u32)(coff >> 9) == s_next)
+		{
+			/* G1W: the open stream's next piece */
+			r = s_piece();
+			if (r && s_dropped(r))
+				nost = 1;
+			else if (r)
+				st_fail("read", r);
+			r = 0;
+			streamed = 1;
+			continue;
+		}
+		else if (st_on && whole && s_span && (seq || streamed) && !s_open && !nost)
+		{
+			/* G1W: this call carries on where the last one ended: one READ for the run from here */
+			r = s_open_at((u32)(coff >> 9), 0);
+			if (r)
+				st_fail("open", r);
+			r = 0;
+			continue;
+		}
+		else if (st_on && whole && !s_span && !s_open && !nost && len >= 2 * ST_PIECE * 512)
+		{
+			/* opl3e: ONE READ for the rest of this call, ended inside it */
+			r = s_open_at((u32)(coff >> 9), len >> 9);
+			if (r)
+				st_fail("open", r);
+			r = 0;
+			continue;
+		}
 		else
 		{
 			u32 lba = (u32)(coff >> 9), skip = (u32)(coff & 511), n;
+
+			if (st_on)
+			{
+				if (s_open || s_pend)
+					s_close();	/* a read elsewhere: drain the stream first (card_fill would too) */
+				s_len = LR_OPL_ST_MIN < s_max ? LR_OPL_ST_MIN : s_max;	/* and the next run starts short */
+			}
 
 			n = (cache_on && !pf_on) ? ra : (skip + len + 511) >> 9;
 			if (n > ra)
@@ -510,6 +794,26 @@ static int card_read(u64 coff, u8 *buf, u32 len)
 	}
 	if (!r && pf_on && card_ready && c_ok && coff == ((u64)c_lba + c_n) * 512 && coff < total)
 		pf_begin((u32)(coff >> 9));
+	last_end = coff;
+	if (!r && st_on && card_ready && whole && coff < total && !s_pend)
+	{
+		/* G1W: while the emulator works, the card fills the next piece: of the open stream, or of a new one
+		 * when this call's stream ended exactly here */
+		if (s_span && !s_open && streamed && !nost)
+		{
+			r = s_open_at((u32)(coff >> 9), 0);
+			if (r)
+				st_fail("open", r);
+			r = 0;
+		}
+		if (st_on && s_span && s_open && coff == (u64)s_next * 512 && !(c_ok && coff < ((u64)c_lba + c_n) * 512))
+		{
+			r = s_piece_begin();
+			if (r)
+				st_fail("piece start", r);
+			r = 0;
+		}
+	}
 	return r;
 }
 
@@ -580,6 +884,13 @@ int lr_iso_read(int fd, u64 off, void *buf, u64 len)
 			take = (u32)((end - off < left) ? end - off : left);
 			memset(b, 0, take);
 		}
+#if defined(LR_OPL_TRACE)
+		if (sec < LR_OPL_W)
+			tr_carrier++;
+		else
+			trace(sec < (u64)LR_OPL_W + LR_OPL_N ? 1 : (sec >= LR_OPL_C && sec < (u64)LR_OPL_C + LR_OPL_K) ? 2 :
+				(sec >= LR_OPL_T && sec < (u64)LR_OPL_T + LR_OPL_TN) ? 3 : 4, sec, take, b);
+#endif
 		b += take;
 		off += take;
 		left -= take;

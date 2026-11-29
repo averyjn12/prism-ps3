@@ -14,6 +14,7 @@
 #include <lv2/sysfs.h>
 #include "check.h"
 #include "logcopy.h"
+#include "version.h"
 
 static char root[512];
 static int fails, checks;
@@ -238,7 +239,11 @@ static void fresh(const char *name)
 int main(int argc, char **argv)
 {
 	static const char *const copied[] = { "prism_a01.log", "prism_check.log", "prism_app.log", "prism_a01.cfg", "prism_lr.log" };
-	static const char *const not_copied[] = { "prism_art.dat", "other.log", "prism_psp_launch.txt", "wm_request" };
+	/* 0.86: prism_block.bin holds this console's Wi-Fi key, PPPoE password and pad pairing (ps2cap.h), and
+	   prism_block_sent.bin the hashes of what Prism sent: neither may ever leave the console */
+	static const char *const not_copied[] = { "prism_art.dat", "other.log", "prism_psp_launch.txt", "wm_request",
+		"prism_block.bin", "prism_block_sent.bin" };
+#define N_NOT_COPIED	((int)(sizeof not_copied / sizeof not_copied[0]))
 	char msg[80], a[300], b[300], *rd;
 	int r, i, bad = argc > 1 ? atoi(argv[1]) : 0;	/* 1, 2: the known-bad runs */
 
@@ -261,6 +266,8 @@ int main(int argc, char **argv)
 	put("/dev_hdd0/tmp/other.log", 10, 8);
 	put("/dev_hdd0/tmp/prism_psp_launch.txt", 10, 9);
 	put("/dev_hdd0/tmp/wm_request", 10, 10);
+	put("/dev_hdd0/tmp/prism_block.bin", 0x1000, 12);	/* 0.86: the PS2 helper's capture */
+	put("/dev_hdd0/tmp/prism_block_sent.bin", 2608, 13);
 	mk("/dev_hdd0/tmp/prism_vshplug");			/* a folder named like a log: never copied */
 	put("/dev_hdd0/onxmb.bat", 376, 11);
 	r = logs_to_usb(msg, sizeof msg);
@@ -275,17 +282,19 @@ int main(int argc, char **argv)
 		ok(copied[i], same(a, b), "missing or not byte for byte");
 	}
 	ok("onxmb.bat as onxmb.bat.txt", same("/dev_hdd0/onxmb.bat", "/dev_usb000/PRISM_LOGS/onxmb.bat.txt"), "missing or different");
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < N_NOT_COPIED; i++)
 	{
 		snprintf(b, sizeof b, "/dev_usb000/PRISM_LOGS/%s", not_copied[i]);
 		ok(not_copied[i], !there(b), "copied, and must not be");
 	}
+	ok("README does not name prism_block.bin", !strstr(slurp("/dev_usb000/PRISM_LOGS/README.txt"), "prism_block"), "named");
 	ok("the 4 MB + 1 log is not copied", !there("/dev_usb000/PRISM_LOGS/prism_big.log"), "copied");
 	ok("the folder prism_vshplug is not copied", !there("/dev_usb000/PRISM_LOGS/prism_vshplug"), "copied");
 	rd = slurp("/dev_usb000/PRISM_LOGS/README.txt");
 	if (bad == 2)
 		*strstr(rd, "prism_a01.cfg") = 'X';			/* known-bad: a README that does not list a file */
-	ok("README: version, model, a different emulator", strstr(rd, "Prism 0.81") && strstr(rd, "CECHA / CECHB, COK-001 (sub-code 1)")
+	/* 0.86: the version from version.h (this check said "Prism 0.81" and failed from 0.82 on) */
+	ok("README: version, model, a different emulator", strstr(rd, "Prism " APP_VERSION) && strstr(rd, "CECHA / CECHB, COK-001 (sub-code 1)")
 		&& strstr(rd, "a DIFFERENT one") && strstr(rd, "4.93 CEX") && strstr(rd, "cobra      8.5"), rd);
 	ok("README lists every copied file and the one too big", strstr(rd, "prism_a01.log") && strstr(rd, "prism_a01.cfg") && strstr(rd, "prism_lr.log")
 		&& strstr(rd, "onxmb.bat (as onxmb.bat.txt)") && strstr(rd, "prism_big.log") && strstr(rd, "too big: not copied")

@@ -253,6 +253,12 @@ static int mount(const char *path, char *why, int why_n)
 	return 0;
 }
 
+/* 0.86: the same mount for OPL for Prism's carrier (opl.c) */
+int launch_mount(const char *path, char *why, int why_n)
+{
+	return mount(path, why, why_n);
+}
+
 /* v0.27: the disc (mounted by webMAN, or real) started by the XMB itself through game exec, as PSP
  * titles are since v0.26 (cellGameExecGame(2, "PSPM66820") returned 0 and Call of Duty started,
  * owner 2026-11-23). psdevwiki Game_plugin: gameExec's DirName is passed for type 1 (disc) too, so
@@ -1007,41 +1013,15 @@ int launch_prepare(int plat, const game_t *g, spawn_t *sp, char *why, int why_n)
 /* The XMB's own PS2 start (vsh.self 0xD4E24): sys_sm_shutdown(0x8202, block, 0x4F0) reboots
  * into the PS2 LPAR. Cobra's hook on that call (storage_ext.c shutdown_copy_params_patched)
  * records the mounted carrier in /tmp/cfg.bin and copies our stage2 in; the stage2 then serves
- * the card file named by the trigger. The block is the one this console's XMB sent (ps2_block.h)
- * with the clock refreshed. Returns only if lv2 refuses (the code says why). */
-#include <ppu-lv2.h>
-#include "ps2_block.h"
-
-#define TURNOFF	"/dev_hdd0/tmp/turnoff"
-
-static u8 ps2_blk[PS2_BLOCK_SZ] __attribute__((aligned(16)));
-
-static s32 time_now(u64 *sec, u64 *nsec)
-{
-	lv2syscall2(145, (u64)sec, (u64)nsec);
-	return_to_user_prog(s32);
-}
-
-static s32 sm_shutdown(u16 op, void *param, u64 size)
-{
-	lv2syscall4(379, op, (u64)param, size, 0);
-	return_to_user_prog(s32);
-}
+ * the card file named by the trigger.
+ * 0.86: the block is THIS console's own, as its XMB built it for a PS2 start and the helper saved it
+ * (ps2cap.c, lr/app/PS2_CAPTURE_SPEC.md), with the clock and the per-launch fields refreshed. v0.5-0.85
+ * sent one console's capture (ps2_block.h) to every console: other consoles got that console's memory
+ * card names and network. With no valid capture nothing is sent (PS2CAP_NOT_SENT). Returns only if
+ * nothing was sent or lv2 refused (the code says why). */
+#include "ps2cap.h"
 
 int launch_ps2_now(void)
 {
-	u64 sec = 0, nsec = 0;
-	int i;
-
-	memcpy(ps2_blk, ps2_block_tpl, PS2_BLOCK_SZ);
-	if (time_now(&sec, &nsec) == 0 && sec)
-		for (i = 0; i < 8; i++)
-			ps2_blk[i] = (u8)(sec >> (56 - 8 * i));
-	/* The XMB makes /dev_hdd0/tmp/turnoff at boot and deletes it when it powers down or goes to
-	 * PS2 mode; still there at the next boot = "the system was not turned off properly". Every
-	 * app that powers the console down itself deletes it first (webMAN's DELETE_TURNOFF, its
-	 * updater: sysLv2FsUnlink(TMP_DIR "/turnoff") before syscall 379). v0.5-v0.9 did not, and the
-	 * owner got the warning after every PS2 game started from the app (2026-11-22). */
-	sysFsUnlink(TURNOFF);
-	return sm_shutdown(0x8202, ps2_blk, PS2_BLOCK_SZ);
+	return ps2cap_send();	/* the turnoff file, 'P' and syscall 379 are there now */
 }

@@ -497,10 +497,10 @@ int lr_msc_select(int want, int rounds)
  * device failed it, < 0 = transport (LR_E_*). The caller recovers as for lr_blk_read. */
 static u32 pend_tag;
 
-int lr_blk_read_start(u32 lba, u32 n, u32 off)
+/* the READ(10) command block of n blocks at lba, sent; its data and status stages are the caller's */
+static int lr_blk_read_start_cbw(u32 lba, u32 n)
 {
 	u8 *cbw = lr_dma + LR_OFF_CBW;
-	int r;
 
 	if (lr_lun < 0 || !n || n > 0xffff || lba >= lr_blk_count || n > lr_blk_count - lba)
 		return LR_E_STATE;
@@ -531,11 +531,67 @@ int lr_blk_read_start(u32 lba, u32 n, u32 off)
 		cbw[16] = (u8)(lr_lun << 5);
 	}
 
-	r = lr_hc_bulk(LR_Q_OUT, LR_OFF_CBW, 31, 2000);
+	return lr_hc_bulk(LR_Q_OUT, LR_OFF_CBW, 31, 2000);
+}
+
+int lr_blk_read_start(u32 lba, u32 n, u32 off)
+{
+	int r = lr_blk_read_start_cbw(lba, n);
+
 	if (r)
 		return r;
 	memset(lr_dma + LR_OFF_CSW, 0, 16);
 	return lr_hc_in2_start(off, n * 512, LR_OFF_CSW, 13);
+}
+
+/* OPL (G1W, 11-28): a stream. lr_blk_stream_open() sends the READ(10) of n blocks and returns with its data
+ * stage still to come; the caller takes the data in pieces (lr_hc_bulk / lr_hc_in2_start with no status
+ * stage) across as many emulator calls as it likes (the device NAKs in between), then lr_blk_stream_end()
+ * reads the status. Nothing else may use the bus while a stream is open. */
+static u32 stream_tag;
+
+int lr_blk_stream_open(u32 lba, u32 n)
+{
+	int r = lr_blk_read_start_cbw(lba, n);
+
+	if (r)
+		return r;
+	stream_tag = pend_tag;
+	return 0;
+}
+
+/* 0 = the stream ended well, 1 = the device failed it, < 0 = transport (LR_E_*) */
+int lr_blk_stream_end(void)
+{
+	u8 *csw = lr_dma + LR_OFF_CSW;
+	int r, tries;
+
+	memset(csw, 0, 16);
+	for (tries = 0;; tries++)
+	{
+		r = lr_hc_bulk(LR_Q_IN, LR_OFF_CSW, 13, 5000);
+		if (r == LR_E_STALL && tries == 0)
+		{
+			if (lr_usb_clear_halt(LR_Q_IN))
+				return LR_E_XACT;
+			continue;
+		}
+		if (r)
+			return r;
+		break;
+	}
+	if (csw[0] != 0x55 || csw[1] != 0x53 || csw[2] != 0x42 || csw[3] != 0x53 || csw[4] != (u8)stream_tag ||
+		csw[5] != (u8)(stream_tag >> 8) || csw[6] != (u8)(stream_tag >> 16) || csw[7] != (u8)(stream_tag >> 24))
+	{
+		lr_log("msc: bad status block (stream) %02x%02x%02x%02x tag %02x%02x%02x%02x\n", csw[0], csw[1], csw[2], csw[3],
+			csw[4], csw[5], csw[6], csw[7]);
+		return LR_E_STATE;
+	}
+	if (csw[12] == 0)
+		return 0;
+	if (csw[12] == 1)
+		return 1;
+	return LR_E_STATE;
 }
 
 int lr_blk_read_poll(int wait)

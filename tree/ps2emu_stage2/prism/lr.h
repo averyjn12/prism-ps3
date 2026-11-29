@@ -22,14 +22,16 @@ typedef uint32_t u32;
 typedef uint64_t u64;
 typedef int64_t  s64;
 
-#if defined(LR_OPL) && defined(PS2HWEMU)
-#define LR_VERSION	"2026-11-28-opl3c-a01"	/* the OPL helper (lr_opl.c), lr/opl/DESIGN.md */
+#if defined(LR_OPL) && defined(LR_OPL_TRACE) && !defined(PS2HWEMU)
+#define LR_VERSION	"2026-11-28-opl3e-trace"	/* G2 diagnosis: every PS2 read recorded (lr_opl.c trace()) */
+#elif defined(LR_OPL) && defined(PS2HWEMU)
+#define LR_VERSION	"2026-11-28-opl3e-a01"	/* the OPL helper (lr_opl.c), lr/opl/DESIGN.md */
 #elif defined(LR_OPL)
-#define LR_VERSION	"2026-11-28-opl3c"
+#define LR_VERSION	"2026-11-28-opl3e"	/* G1W stream (bit 10), opl3e: one READ per call by default */
 #elif defined(PS2HWEMU)
-#define LR_VERSION	"2026-11-27-a01a"	/* after the first CECHA log: the reader's address is probed and verified */
+#define LR_VERSION	"2026-11-29-a01-blk"	/* 0.86: the start-block capture (lr_main.c blk_try); a01a + the hook */
 #else
-#define LR_VERSION	"2026-11-22q"
+#define LR_VERSION	"2026-11-29-blk"	/* 0.86: the start-block capture (lr_main.c blk_try); 11-22q + the hook */
 #endif
 
 /* ---- Which emulator: the Makefile's -DPS2GXEMU (CECHC/E, the mule) or -DPS2HWEMU (CECHA/B,
@@ -262,6 +264,8 @@ int  lr_hc_in2_poll(u32 timeout_ms, int wait);
 int  lr_hc_in2_busy(void);
 int  lr_blk_read_start(u32 lba, u32 n, u32 off);
 int  lr_blk_read_poll(int wait);
+int  lr_blk_stream_open(u32 lba, u32 n);	/* G1W: READ(10) sent, its data stage taken in pieces by the caller */
+int  lr_blk_stream_end(void);		/* G1W: the status after the last piece: 0, 1 = failed, < 0 = transport */
 #endif
 
 /* lr_fs.c (LR-SPLIT, 2026-11-22): every FAT32 / exFAT partition of the card is mounted (MBR: the
@@ -356,8 +360,8 @@ void lr_take_card(void);	/* in gxemu/main.c: point Cobra's disc state at the car
 #define LR_OPL_N	524288u		/* window length: 1 GB of card */
 #define LR_OPL_C	1835008u	/* command sectors: reading C + k selects window k */
 #define LR_OPL_K	1024u		/* windows: cards up to 1 TB */
-#define LR_OPL_T	(LR_OPL_C + 2u * LR_OPL_K)	/* tuning sectors: reading T + x sets tuning x (0..255) */
-#define LR_OPL_TN	1024u
+#define LR_OPL_T	(LR_OPL_C + 2u * LR_OPL_K)	/* tuning sectors: reading T + x sets tuning x (0..TN-1) */
+#define LR_OPL_TN	32768u		/* G1W: bits 10-14 (stream, its length); ends at 1,869,824, under LR_MENU_SECTORS */
 #define LR_OPL_MAGIC	"PRISMBD1"
 #define LR_OPL_HDR_VER	2u
 /* header (little-endian u32 at byte): 0 magic[8], 8 version, 12 state (0 ready, else LR_E_*),
@@ -376,7 +380,18 @@ void lr_take_card(void);	/* in gxemu/main.c: point Cobra's disc state at the car
  * bit 7 = synthetic (G1T): the window serves zeroes at once and never reads the card;
  * bit 8 = fused copy (G1U): the bridge's word swap is undone while copying out, 8 bytes a load;
  * bit 9 = prefetch (G1U, needs bit 0): when a call ends where the cache line ends, the next line's
- * card command is started and left running while the emulator works; the next call finishes it. */
+ * card command is started and left running while the emulator works; the next call finishes it.
+ * bit 10 = stream (G1W, needs bit 0; replaces prefetch). Bits 11-14 0 (opl3e, the default): ONE card READ for the
+ * rest of each emulator call (up to 256 KB), its data taken in 32 KB pieces, ended inside the call. Bits 11-14
+ * set (G1W): a call that carries on where the last one ended opens ONE READ of many blocks (LR_OPL_ST_MIN,
+ * doubling while reads stay sequential, to bits 11-14 x 512 blocks) taken across calls, the next piece left
+ * running between calls; any other read first drains the open one. The PS3's reader drops such a READ when
+ * its data waits ~20-200 ms (G1X 11-28): that STALL ends the stream softly (its status read, no reset). Any
+ * other stream failure turns streaming off until the tuning is set again.
+ * Header (version 2, G1W): 196 streams opened, 200 blocks drained (read and thrown away), 204 stream
+ * failures, 208 us waited for a piece left running, 212 streams the reader dropped (ended softly). */
+#define LR_OPL_ST_MIN		512u	/* 256 KB: the emulator's own call size (G1U: 128 sectors a call) */
+#define LR_OPL_ST_MAX_DEF	1024u	/* 512 KB: a read elsewhere drains at most this much (~43 ms at 12 MB/s) */
 #define LR_OPL_BUF_OFF	0x0800		/* the card buffer in our DMA block, over the META + DATA areas, */
 #define LR_OPL_BUF_SZ	0xA000		/* which in mode=opl only bring-up uses (40 KB, 80 blocks); not at
 					 * META (0x1000) so lr_hc_rawin_off never matches a bring-up read */

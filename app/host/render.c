@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <ctype.h>
 #include "gfx.h"
 #include "games.h"
 #include "cardcheck.h"	/* v0.65: LR_E_BADSLOT, card_bad_slot */
@@ -224,6 +225,55 @@ static int showcase(void)
 			c < (unsigned)n_games[P_PS2] ? games[P_PS2][c].shown : "(not listed)");
 		ui_names_clean = 0;
 		ui_prepare();
+		{
+			/* 11-28: clean webMAN shortcut names (screens.c wm_clean_name), each then read the way webMAN reads it:
+			 * the title as get_name cuts it (a leading "XXXX_NNN.NN." off, the extension off) and the ID as
+			 * get_cover_from_name takes it ("%.4s%.3s%.2s"); webMAN-MOD include/scan/games_covers.h 162-235, 336-354 */
+			static const char *const wc[][5] = {
+				/* card file, image ID, shortcut name or NULL (none), webMAN's title, webMAN's ID */
+				{ "SLUS_212.69.Bully.iso", "SLUS_212.69", "SLUS_212.69.Bully.iso", "Bully", "SLUS21269" },
+				{ "Metal Gear Solid 2 - Substance (USA).iso", "SLUS_205.54", "SLUS_205.54.Metal Gear Solid 2 - Substance (USA).iso",
+				  "Metal Gear Solid 2 - Substance (USA)", "SLUS20554" },
+				{ "[SLUS-21359] Bully.iso", "SLUS_213.59", "SLUS_213.59.Bully.iso", "Bully", "SLUS21359" },
+				{ "Crazy Taxi (USA).bin", "SLUS_202.02", "SLUS_202.02.Crazy Taxi (USA).bin", "Crazy Taxi (USA)", "SLUS20202" },
+				{ "SCES_500.00.Ratchet.iso", "SCES_500.00", "SCES_500.00.Ratchet.iso", "Ratchet", "SCES50000" },
+				{ "Game.iso", "", NULL, NULL, NULL },			/* no ID read from the image: 1.00's name */
+				{ "Game.iso", "SLUS21359", NULL, NULL, NULL },		/* not webMAN's prefix form */
+				{ "Game.iso", "TCPS_101.01", NULL, NULL, NULL },	/* webMAN cuts only B/N/S/U names */
+				{ "Game.iso", "SLUS_2A2.69", NULL, NULL, NULL },
+				{ "Game.iso", "slus_212.69", NULL, NULL, NULL },
+				{ "Game.iso", "SLUS_212.690", NULL, NULL, NULL },
+			};
+			char nm[260], title[260], tid[16];
+
+			for (c = 0; c < sizeof wc / sizeof wc[0]; c++)
+			{
+				int r = wm_clean_name(wc[c][0], wc[c][1], nm, sizeof nm), ok;
+
+				if (!wc[c][2])
+				{
+					ok = !r;
+					printf("%s  wm_clean_name(%s, \"%s\") -> %s\n", ok ? "PASS" : "FAIL", wc[c][0], wc[c][1], r ? nm : "(none: 1.00's name)");
+					bad += !ok;
+					continue;
+				}
+				ok = r && !strcmp(nm, wc[c][2]);
+				/* webMAN: the extension off, then "XXXX_NNN.NN." off; the ID from the same twelve characters */
+				snprintf(title, sizeof title, "%s", r ? nm : "");
+				if (strrchr(title, '.'))
+					*strrchr(title, '.') = 0;
+				tid[0] = 0;
+				if (strlen(title) > 12 && title[4] == '_' && title[8] == '.' && strchr("BNSU", title[0]) && isdigit((unsigned char)title[9])
+					&& isdigit((unsigned char)title[10]))
+				{
+					snprintf(tid, sizeof tid, "%.4s%.3s%.2s", title, title + 5, title + 9);
+					memmove(title, title + 12, strlen(title + 12) + 1);
+				}
+				ok = ok && !strcmp(title, wc[c][3]) && !strcmp(tid, wc[c][4]);
+				printf("%s  %s [%s] -> %s: webMAN shows \"%s\", ID %s\n", ok ? "PASS" : "FAIL", wc[c][0], wc[c][1], r ? nm : "(none)", title, tid);
+				bad += !ok;
+			}
+		}
 		printf("---- %s\n", bad ? "FAILED" : "all passed");
 		return bad ? 1 : 0;
 	}

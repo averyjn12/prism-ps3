@@ -8,6 +8,7 @@
 #include <sysutil/sysutil.h>
 #include <sysutil/disc.h>
 #include <sys/process.h>
+#include <lv2/sysfs.h>	/* 1.00: sysFsUnlink (the face's start request) */
 #include "gfx.h"
 #include "ui.h"
 #include "games.h"
@@ -32,6 +33,8 @@
 #include "pad.h"	/* v0.72 */
 #include "logcopy.h"	/* v0.81 */
 #include "busy.h"	/* 1.00 */
+#include "ps2cap.h"	/* 0.86: this console's own PS2 start block */
+#include "opl.h"	/* 0.86: OPL for Prism */
 
 #define TB_HZ		79800000ULL
 
@@ -143,11 +146,18 @@ static unsigned buttons(void)
 	return pad_buttons();
 }
 
+static const char *rescan_head;	/* 11-28: the face's game: "STARTING" <its name>, as the face's last frame */
+static const char *rescan_what;
+
 static void rescan(const char *what)
 {
-	progress(NULL, "ONE MOMENT", what, 0.4f, "SD card, hard disk, USB drives and the disc drive");
+	if (rescan_head)
+		progress(NULL, rescan_head, rescan_what, 0.4f, "One moment");
+	else
+		progress(NULL, "ONE MOMENT", what, 0.4f, "SD card, hard disk, USB drives and the disc drive");
 	games_scan();
 	psp_table_write();	/* v0.80: for Prism's XMB plugin (launch.h PSP_TABLE) */
+	games_list_write();	/* 1.00: the lists for the XMB face (games.h GAMES_LIST) */
 	ui_prepare();
 }
 
@@ -173,12 +183,165 @@ static void disc_note(void)
 	ui_say("No game disc in the drive");
 }
 
+/* 1.00: the XMB face's one-shot request: a game it cannot start itself (a card's, an exFAT volume's: webMAN cannot
+ * reach them), written by the face just before it has webMAN start Prism:
+ *     PRISMREQ1\n<plat 0-3>\n<the game's path, as in GAMES_LIST>\n
+ * Read once and deleted at once, before anything else. With one, Prism skips its opening and, after the first scan,
+ * starts that game as Cross would; a game not in the lists says so on HOME.
+ * 11-28: a request older than START_REQ_AGE seconds (by the file's own time, on the clock wall_s() reads) is thrown
+ * away unread: one the face wrote when webMAN then did not start Prism must not start a game the next time the player
+ * opens Prism. Each request that was there says what became of it in /dev_hdd0/tmp/prism_gfx.log. */
+#define START_REQ	"/dev_hdd0/tmp/prism_start_req.txt"
+#define START_REQ_AGE	90
+static int req_plat = -1, req_started;
+static char req_path[208], req_name[104];
+
+static void req_log(const char *what, long long age)
+{
+	FILE *f = fopen("/dev_hdd0/tmp/prism_gfx.log", "a");
+
+	if (f)
+	{
+		fprintf(f, "face request: %s (age %lld s) plat %d path %.200s\n", what, age, req_plat, req_path);
+		fclose(f);
+	}
+}
+
+static int start_req_read(void)
+{
+	char b[300], *p, *e;
+	sysFSStat st;
+	long long age = -1;
+	FILE *f;
+	size_t n;
+
+	if (sysFsStat(START_REQ, &st) != 0)
+		return 0;
+	{
+		u64 now = wall_s();
+
+		if (now >= (u64)st.st_mtime)
+			age = (long long)(now - (u64)st.st_mtime);
+	}
+	f = fopen(START_REQ, "rb");
+	if (!f)
+		return 0;
+	n = fread(b, 1, sizeof b - 1, f);
+	fclose(f);
+	sysFsUnlink(START_REQ);
+	b[n] = 0;
+	if (age > START_REQ_AGE)
+	{
+		req_log("too old, not started", age);
+		return 0;
+	}
+	if (strncmp(b, "PRISMREQ1\n", 10) || b[10] < '0' || b[10] > '3' || b[11] != '\n')
+	{
+		req_log("not a request", age);
+		return 0;
+	}
+	req_plat = b[10] - '0';
+	p = b + 12;
+	e = strchr(p, '\n');
+	if (!e || e == p || e - p >= (int)sizeof req_path)
+	{
+		req_log("no path", age);
+		return 0;
+	}
+	memcpy(req_path, p, (size_t)(e - p));
+	req_path[e - p] = 0;
+	/* 11-28: an optional fourth line, the name the face showed (mod30): the start screens say it, as the face's last
+	   frame did (0.85.1 read three lines and ignores a fourth) */
+	p = e + 1;
+	e = strchr(p, '\n');
+	req_name[0] = 0;
+	if (e && e > p && e - p < (int)sizeof req_name)
+	{
+		memcpy(req_name, p, (size_t)(e - p));
+		req_name[e - p] = 0;
+	}
+	req_log("read", age);
+	return 1;
+}
+
+/* 11-28: what the start screens call the face's game: the face's own name for it, else the file's name (its title ID
+   cut off when Settings "Game names: clean" is on, as the lists show it) */
+static const char *req_title(void)
+{
+	static char t[208];
+	const char *leaf = strrchr(req_path, '/'), *dot;
+	char base[208];
+
+	if (req_name[0])
+		return req_name;
+	leaf = leaf ? leaf + 1 : req_path;
+	dot = strrchr(leaf, '.');
+	snprintf(base, sizeof base, "%.*s", dot ? (int)(dot - leaf) : (int)strlen(leaf), leaf);
+	if (!names_clean() || !name_without_id(base, t, sizeof t))	/* read here: ui_names_clean is set later */
+		snprintf(t, sizeof t, "%s", base);
+	return t;
+}
+
+/* 0.86: OPL for Prism (opl.c). Called once, just before syscall 379, when everything else has been put in place */
+static const game_t *opl_g;
+static int opl_handed;
+
+static void opl_hand_over(void)
+{
+	progress(opl_g, "STARTING", opl_g->shown, 0.8f, chk.a01 ? "OPL has not run on a CECHA / CECHB yet: please tell us how it goes"
+		: "Handing over to OPL");
+	played_mark(P_PS2, opl_g->name, ui_now_s);	/* v0.67: LAST PLAYED, as for a game */
+	sound_close();	/* v0.72: the console is about to leave for the PS2 side */
+	opl_handed = 1;
+}
+
+/* an OPL entry of the PS2 list (one card slot's PS2 games in OPL); returns only if OPL did not start */
+static int start_opl(const game_t *g)
+{
+	char why[200], msg[260];
+	int r;
+
+	if (slot_bad_msg(g->slot, "Not started", msg, sizeof msg))
+	{
+		ui_say(msg);
+		return 0;
+	}
+	if (!ps2_ready(why, sizeof why))
+	{
+		snprintf(msg, sizeof msg, "Not started: %s.", why);
+		ui_say(msg);
+		return 0;
+	}
+	progress(g, "STARTING", g->shown, 0.3f, "Checking OPL's files");
+	opl_g = g;
+	opl_handed = 0;
+	r = opl_start(g, opl_hand_over, why, sizeof why);
+	if (r == 0)
+		for (;;)
+			usleep(100000);	/* lv2 is going down into the PS2 LPAR */
+	if (opl_handed)
+	{
+		played_undo();	/* it did not start */
+		sound_open();
+	}
+	if (r == PS2CAP_NOT_SENT)
+	{
+		ui_say(PS2CAP_MSG);	/* no valid capture: nothing was written (prism_ps2block.log says which check) */
+		return 0;
+	}
+	snprintf(msg, sizeof msg, "OPL: not started, %s. (prism_opl.log)", why);
+	ui_say(msg);
+	return 0;
+}
+
 /* returns 1 when the app should end (spawn.self set, or quit) */
 static int start(const game_t *g)
 {
 	char why[200], msg[260];
 	int r;
 
+	if (g->kind == KIND_OPL)
+		return start_opl(g);	/* 0.86: before anything else here, which is about games */
 	if (g->kind == 5)
 	{
 		snprintf(msg, sizeof msg, "Put the %s disc in the drive, then press SELECT to look again.", g->shown);
@@ -251,6 +414,21 @@ static int start(const game_t *g)
 			g = &copy;
 		}
 	}
+	if (plat == P_PS2 && (g->kind != 4 || chk.ps2_ok) && opl_map_left())
+	{
+		/* 0.86: an OPL start that did not happen could not map the normal PS2 helper back (opl.c): this start would get
+		 * the OPL helper. The XMB maps the normal one back when it comes up */
+		ui_say("Not started: OPL's helper may still be in place from the OPL start that failed. Quit Prism to the XMB, then open it again.");
+		return 0;
+	}
+	if (plat == P_PS2 && (g->kind != 4 || chk.ps2_ok) && !ps2cap_ready())
+	{
+		/* 0.86: every PS2 start Prism makes itself (syscall 379: card, hard disk, disc) needs this console's own start
+		 * block, saved by the helper from an XMB start (ps2cap.c). Asked here, before anything is armed or mounted;
+		 * launch_ps2_now() checks again and sends nothing without one. */
+		ui_say(PS2CAP_MSG);
+		return 0;
+	}
 	progress(g, "STARTING", g->shown, 0.3f, g->kind == 4 ? "The disc in the drive" : "Mounting the game");
 	r = launch_prepare(plat, g, &spawn, why, sizeof(why));
 	if (r == 0)
@@ -266,6 +444,11 @@ static int start(const game_t *g)
 		played_undo();	/* it did not start */
 		sound_open();
 		launch_disarm();
+		if (r == PS2CAP_NOT_SENT)
+		{
+			ui_say(PS2CAP_MSG);	/* 0.86: no valid capture: nothing was sent (prism_ps2block.log says which check) */
+			return 0;
+		}
 		snprintf(why, sizeof(why), "the PS2 hand-over was refused (lv2 0x%08x)", (u32)r);
 	}
 	else if (r == 0 && spawn.ppsspp == 2)
@@ -308,7 +491,7 @@ int main(int argc, const char *argv[])
 {
 	unsigned held, last = 0, pressed;
 	const unsigned moves = PAD_UP | PAD_DOWN | PAD_LEFT | PAD_RIGHT;
-	int rep = 0, act, snd_open;
+	int rep = 0, act, snd_open, req;
 	u64 t0, rep_next = 0, wall0 = 0, wall0_tb = 0;
 
 	(void)argc;
@@ -366,6 +549,8 @@ int main(int argc, const char *argv[])
 	}
 	launch_disarm();
 	launch_cancel();
+	req = start_req_read();	/* 1.00: the XMB face's game: no opening */
+	if (!req)
 	{
 		/* v0.28: the opening (intro.c), on real time; a new button press ends it.
 		 * v0.29: INTRO_LEAD seconds of black first (Bananafuzzbuddy, 11-23: it "started too early", the TV is
@@ -459,7 +644,15 @@ int main(int argc, const char *argv[])
 		terms_accept();
 	}
 	t0 = tb();
-	progress(NULL, "ONE MOMENT", "Checking the console", 0.2f, "Model, firmware, Cobra, webMAN, the PS2 emulator");
+	if (req)
+	{
+		/* 11-28 (Bananafuzzbuddy: "seamless almost like I was already in the app"): the face's last frame was this screen */
+		rescan_head = "STARTING";
+		rescan_what = req_title();
+		progress(NULL, rescan_head, rescan_what, 0.2f, "One moment");
+	}
+	else
+		progress(NULL, "ONE MOMENT", "Checking the console", 0.2f, "Model, firmware, Cobra, webMAN, the PS2 emulator");
 	check_console();
 	autostart_started();	/* v0.29: before setup_read, it may rewrite onxmb.bat */
 	setup_read();
@@ -470,6 +663,7 @@ int main(int argc, const char *argv[])
 		if (setup_refresh(rm, sizeof rm) != 0)
 			ui_say(rm);
 	}
+	ps2cap_startup();	/* 0.86: the PS2 helper's capture file, made if missing; the one-time echo line (ps2cap.c) */
 	ps3sd_release();	/* v0.82: before games_scan reads the cards (ps3sd.c) */
 	tinytees_install();
 	art_load();
@@ -481,10 +675,48 @@ int main(int argc, const char *argv[])
 	wall0_tb = tb();
 	ui_now_s = wall0;
 	rescan("Looking for games");
+	if (req)
+	{
+		/* 1.00: the face's game, found in the lists just made, started as Cross starts it */
+		const game_t *rg = NULL;
+		int i;
+
+		if (req_plat >= 0 && req_plat < N_PLAT)
+			for (i = 0; i < n_games[req_plat] && !rg; i++)
+				if (!strcmp(games[req_plat][i].path, req_path))
+					rg = &games[req_plat][i];
+		if (rg)
+		{
+			plat = req_plat;
+			/* 11-28: logged BEFORE start(): a game that takes over never comes back to log
+			 * (Bully from the SD card, 17:2x: only "read" was in the log) */
+			req_log("found, starting", 0);
+			if (start(rg))
+				req_started = 1;
+			req_log(req_started ? "start returned: the app ends" : "start refused", 0);
+		}
+		else
+		{
+			char m[300];
+
+			req_log("not in the lists", 0);
+			snprintf(m, sizeof m, "The game the XMB asked for is not in the lists now: %.200s", req_path);
+			ui_say(m);
+		}
+	}
+	rescan_head = NULL;	/* later scans (SELECT, a disc) say what they look at again */
+	if (!req_started)
+	{
+		/* 11-28: clean webMAN shortcuts get the game's code in front of the name, once (setup.c) */
+		char mm[220];
+
+		if (wm_shortcuts_migrate(mm, sizeof mm) != 0 && mm[0])
+			ui_say(mm);
+	}
 	disc_acted = disc_prev = disc_signature();
 	disc_next = tb() + TB_HZ * 3 / 2;
 
-	while (!quit)
+	while (!quit && !req_started)	/* 1.00: the face's game started: straight on to the end */
 	{
 		/* v0.31: a disc that goes in or comes out while Prism is open (Bananafuzzbuddy, 11-23: a PS1 and a
 		 * PS2 disc put in were not listed; the drive was looked at only at the start and on
@@ -548,9 +780,12 @@ int main(int argc, const char *argv[])
 		if (act == DO_RESCAN)
 		{
 			char m[80];
+			int i, n2 = 0;
 
 			rescan("Looking at the card again");
-			snprintf(m, sizeof m, "Found %d PS1, %d PS2, %d PSP and %d PS3 game(s)", n_games[P_PS1], n_games[P_PS2], n_games[P_PSP], n_games[P_PS3]);
+			for (i = 0; i < n_games[P_PS2]; i++)
+				n2 += games[P_PS2][i].kind != KIND_OPL;	/* 0.86: OPL's entries are not games */
+			snprintf(m, sizeof m, "Found %d PS1, %d PS2, %d PSP and %d PS3 game(s)", n_games[P_PS1], n2, n_games[P_PSP], n_games[P_PS3]);
 			ui_say(m);
 			last = buttons();
 		}

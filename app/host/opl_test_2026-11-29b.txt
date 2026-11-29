@@ -1,0 +1,138 @@
+PASS the opl3c helper's name (/dev_hdd0/tmp/prism_stage2_opl.bin) is in no app source
+PASS games.c: the card scan (scan_ps2) leaves the carrier out
+PASS games.c: the hard-disk / USB PS2ISO scan (scan_fs_ps2) leaves the carrier out by name, and by its marker as before
+PASS games.c: the OPL entries are added after every PS2 scan, for this console's OPL only
+PASS main.c: start() sends an OPL entry to start_opl before any game check
+PASS main.c: start() refuses every PS2 start while a failed OPL start's map is left, before the capture check
+PASS main.c: start_opl() asks ps2_ready() (the PS2 setup) and shows ps2cap's message for PS2CAP_NOT_SENT
+PASS pins: opl_core.c holds lr/out/lr_opl_3e_g5.tested and lr_opl_3e_hw.tested, and they are the ship set's files
+PASS pins: never the superseded opl3c pair (lr_opl_g5.tested, lr_opl_hw.tested)
+PASS pins: opl_core.h's carrier sha256 and size are the ship set's Prism OPL.iso (61cdc7d2...)
+PASS carrier: its marker at 0x7800 is PRISMLR1 mode=opl (games.c has_marker leaves it out, as Prism Launcher.iso) with no lun= of its own
+PASS build_app.sh: packages both OPL helpers and the carrier from the ship set, pinned, and refuses the opl3c pair
+PASS opl.c and opl_core.c build with -Wall -Wextra and no warning
+PASS trigger lun 0: "PRISMLR1\nmode=opl\nlun=0\n" then '\n' to 512 bytes, no NUL
+PASS trigger lun 1: "PRISMLR1\nmode=opl\nlun=1\n" then '\n' to 512 bytes, no NUL
+PASS trigger lun 2: "PRISMLR1\nmode=opl\nlun=2\n" then '\n' to 512 bytes, no NUL
+PASS trigger: no LUN -1 or 3 (the reader has three slots)
+PASS helper: CECHC / CECHE (family 2) = gxemu: ps2gxemu_stage2.bin -> its own helper, trigger prism_lr.cfg, the gxemu ship-set sha
+PASS helper: CECHA / CECHB (family 1) = hwemu: ps2hwemu_stage2.bin -> its own helper, trigger prism_a01.cfg, the hwemu ship-set sha
+PASS helper: netemu (family 3), a model not read (0) and a console without PS2 play get none
+PASS helper: the two helpers have places of their own on the hard disk (not each other's, not the normal helpers')
+PASS helper: neither is the 11-28 opl3c helper's name on the E01 (/dev_hdd0/tmp/prism_stage2_opl.bin)
+PASS carrier: its sha256 pin is the ship set's "Prism OPL.iso" and its size
+PASS lists: "Prism OPL.iso" is recognised in any folder and any case, and nothing else is
+PASS entries: two SD games and one hard-disk game: ONE entry, "OPL (SD card)", lun 1
+PASS entries: its path is not the carrier's (the face would hand that to webMAN) and is a list field (no tab, no line end)
+PASS entries: games in all three slots: three entries, Memory Stick lun 0, SD lun 1, CompactFlash lun 2
+PASS entries: a slot counts only with a PS2 game file on it (a disc shortcut does not)
+PASS entries: no card game, no entry (hard disk and USB games do not count)
+PASS entries: none on netemu or an unread model, card games or not
+PASS entries: on a CECHA / CECHB the entry itself says OPL is untested there (the face shows the name, not the console)
+PASS entries: ... and on a CECHC / CECHE it does not
+PASS entries: a full list gets none
+PASS entries: a game whose path looks like an entry's is not an entry (kind)
+PASS entries: an entry path with no such LUN is refused
+PASS entries: an entry path with more after the LUN is refused
+PASS gxemu lun 0: a valid start returns 0 (lv2 going down) and calls syscall 379 once
+PASS gxemu lun 0: in order: the helper's sha read, the trigger, the map, the mount, syscall 379 (6 18 22 25 39)
+PASS gxemu lun 0: at syscall 379 the trigger file /dev_hdd0/tmp/prism_lr.cfg holds exactly the 512-byte opl trigger
+PASS gxemu lun 0: at syscall 379 the emulator's stage2 (/dev_flash/ps2emu/ps2gxemu_stage2.bin) reads the gxemu OPL helper (the ship set's sha256)
+PASS gxemu lun 0: the carrier mounted is /dev_hdd0/PS2ISO/Prism OPL.iso, which holds the ship set's bytes
+PASS gxemu lun 0: an OPL start leaves the capture file's byte 0 alone (not 'P' at syscall 379, the file unchanged)
+PASS gxemu lun 0: no record of a sent block (no echo line for a start no capturing helper saw)
+PASS gxemu lun 0: hand_over called once, after the mount, before syscall 379
+PASS gxemu lun 0: only this console's stage2 path was mapped; the other console's trigger file was not written
+PASS gxemu lun 0: the opl3c helper (/dev_hdd0/tmp/prism_stage2_opl.bin) was never opened, mapped or changed
+PASS gxemu lun 0: the helper was installed from the package at its own place
+PASS gxemu lun 1: a valid start returns 0 (lv2 going down) and calls syscall 379 once
+PASS gxemu lun 1: in order: the helper's sha read, the trigger, the map, the mount, syscall 379 (6 18 22 25 39)
+PASS gxemu lun 1: at syscall 379 the trigger file /dev_hdd0/tmp/prism_lr.cfg holds exactly the 512-byte opl trigger
+PASS gxemu lun 1: at syscall 379 the emulator's stage2 (/dev_flash/ps2emu/ps2gxemu_stage2.bin) reads the gxemu OPL helper (the ship set's sha256)
+PASS gxemu lun 1: the carrier mounted is /dev_hdd0/PS2ISO/Prism OPL.iso, which holds the ship set's bytes
+PASS gxemu lun 1: an OPL start leaves the capture file's byte 0 alone (not 'P' at syscall 379, the file unchanged)
+PASS gxemu lun 1: no record of a sent block (no echo line for a start no capturing helper saw)
+PASS gxemu lun 1: hand_over called once, after the mount, before syscall 379
+PASS gxemu lun 1: only this console's stage2 path was mapped; the other console's trigger file was not written
+PASS gxemu lun 1: the opl3c helper (/dev_hdd0/tmp/prism_stage2_opl.bin) was never opened, mapped or changed
+PASS gxemu lun 1: the helper was installed from the package at its own place
+PASS gxemu lun 2: a valid start returns 0 (lv2 going down) and calls syscall 379 once
+PASS gxemu lun 2: in order: the helper's sha read, the trigger, the map, the mount, syscall 379 (6 18 22 25 39)
+PASS gxemu lun 2: at syscall 379 the trigger file /dev_hdd0/tmp/prism_lr.cfg holds exactly the 512-byte opl trigger
+PASS gxemu lun 2: at syscall 379 the emulator's stage2 (/dev_flash/ps2emu/ps2gxemu_stage2.bin) reads the gxemu OPL helper (the ship set's sha256)
+PASS gxemu lun 2: the carrier mounted is /dev_hdd0/PS2ISO/Prism OPL.iso, which holds the ship set's bytes
+PASS gxemu lun 2: an OPL start leaves the capture file's byte 0 alone (not 'P' at syscall 379, the file unchanged)
+PASS gxemu lun 2: no record of a sent block (no echo line for a start no capturing helper saw)
+PASS gxemu lun 2: hand_over called once, after the mount, before syscall 379
+PASS gxemu lun 2: only this console's stage2 path was mapped; the other console's trigger file was not written
+PASS gxemu lun 2: the opl3c helper (/dev_hdd0/tmp/prism_stage2_opl.bin) was never opened, mapped or changed
+PASS gxemu lun 2: the helper was installed from the package at its own place
+PASS hwemu lun 0: a valid start returns 0 (lv2 going down) and calls syscall 379 once
+PASS hwemu lun 0: in order: the helper's sha read, the trigger, the map, the mount, syscall 379 (6 18 22 25 39)
+PASS hwemu lun 0: at syscall 379 the trigger file /dev_hdd0/tmp/prism_a01.cfg holds exactly the 512-byte opl trigger
+PASS hwemu lun 0: at syscall 379 the emulator's stage2 (/dev_flash/ps2emu/ps2hwemu_stage2.bin) reads the hwemu OPL helper (the ship set's sha256)
+PASS hwemu lun 0: the carrier mounted is /dev_hdd0/PS2ISO/Prism OPL.iso, which holds the ship set's bytes
+PASS hwemu lun 0: an OPL start leaves the capture file's byte 0 alone (not 'P' at syscall 379, the file unchanged)
+PASS hwemu lun 0: no record of a sent block (no echo line for a start no capturing helper saw)
+PASS hwemu lun 0: hand_over called once, after the mount, before syscall 379
+PASS hwemu lun 0: only this console's stage2 path was mapped; the other console's trigger file was not written
+PASS hwemu lun 0: the opl3c helper (/dev_hdd0/tmp/prism_stage2_opl.bin) was never opened, mapped or changed
+PASS hwemu lun 0: the helper was installed from the package at its own place
+PASS hwemu lun 1: a valid start returns 0 (lv2 going down) and calls syscall 379 once
+PASS hwemu lun 1: in order: the helper's sha read, the trigger, the map, the mount, syscall 379 (6 18 22 25 39)
+PASS hwemu lun 1: at syscall 379 the trigger file /dev_hdd0/tmp/prism_a01.cfg holds exactly the 512-byte opl trigger
+PASS hwemu lun 1: at syscall 379 the emulator's stage2 (/dev_flash/ps2emu/ps2hwemu_stage2.bin) reads the hwemu OPL helper (the ship set's sha256)
+PASS hwemu lun 1: the carrier mounted is /dev_hdd0/PS2ISO/Prism OPL.iso, which holds the ship set's bytes
+PASS hwemu lun 1: an OPL start leaves the capture file's byte 0 alone (not 'P' at syscall 379, the file unchanged)
+PASS hwemu lun 1: no record of a sent block (no echo line for a start no capturing helper saw)
+PASS hwemu lun 1: hand_over called once, after the mount, before syscall 379
+PASS hwemu lun 1: only this console's stage2 path was mapped; the other console's trigger file was not written
+PASS hwemu lun 1: the opl3c helper (/dev_hdd0/tmp/prism_stage2_opl.bin) was never opened, mapped or changed
+PASS hwemu lun 1: the helper was installed from the package at its own place
+PASS hwemu lun 2: a valid start returns 0 (lv2 going down) and calls syscall 379 once
+PASS hwemu lun 2: in order: the helper's sha read, the trigger, the map, the mount, syscall 379 (6 18 22 25 39)
+PASS hwemu lun 2: at syscall 379 the trigger file /dev_hdd0/tmp/prism_a01.cfg holds exactly the 512-byte opl trigger
+PASS hwemu lun 2: at syscall 379 the emulator's stage2 (/dev_flash/ps2emu/ps2hwemu_stage2.bin) reads the hwemu OPL helper (the ship set's sha256)
+PASS hwemu lun 2: the carrier mounted is /dev_hdd0/PS2ISO/Prism OPL.iso, which holds the ship set's bytes
+PASS hwemu lun 2: an OPL start leaves the capture file's byte 0 alone (not 'P' at syscall 379, the file unchanged)
+PASS hwemu lun 2: no record of a sent block (no echo line for a start no capturing helper saw)
+PASS hwemu lun 2: hand_over called once, after the mount, before syscall 379
+PASS hwemu lun 2: only this console's stage2 path was mapped; the other console's trigger file was not written
+PASS hwemu lun 2: the opl3c helper (/dev_hdd0/tmp/prism_stage2_opl.bin) was never opened, mapped or changed
+PASS hwemu lun 2: the helper was installed from the package at its own place
+PASS the SD entry these tests start is made (one entry for one SD game)
+PASS no capture: PS2CAP_NOT_SENT (main.c shows ps2cap's message)
+PASS no capture: nothing written: no trigger, no map, no mount, no syscall 379, no helper or carrier copied
+PASS a capture of a kind Prism does not know: not started, nothing done
+PASS wrong sha: the package's helper is not the tested build: refused before the trigger, the map, the mount and 379
+PASS wrong sha: ... and the bad copy is not left on the hard disk
+PASS wrong sha: installed and packaged helper both wrong: refused, nothing done
+PASS wrong sha: the carrier is not the tested image: refused, nothing done
+PASS wrong sha: a short carrier already on the hard disk and a bad one in the package: refused
+PASS repair: a hard-disk helper and carrier that are not the tested ones are replaced from the package, then started
+PASS trigger: it does not read back whole: not started (no map, no mount, no 379), and what was written is spoiled ('x')
+PASS map: webMAN refuses it: not started (no mount, no 379), the trigger spoiled ('x'), the normal helper mapped again
+PASS map: webMAN says 200 but its reply does not name the map: not started, no mount
+PASS map: the app's read of the flash path shows Cobra's own file (the console): the start still goes, the OPL helper at 379
+PASS map: webMAN's reply cut before the paths: not confirmed, not started
+PASS map: webMAN's reply names another target: not confirmed, not started
+PASS put back: no normal helper on the hard disk: nothing mapped to it, opl_map_left() says so
+PASS mount refused: not started, the trigger spoiled, the normal helper mapped again (and shown in force)
+PASS map asked again before 379: the XMB mapped the normal helper back after the mount: mapped again, the OPL helper at 379
+PASS map asked again before 379: webMAN refuses it the second time: not started, trigger spoiled, normal helper mapped back
+PASS 379 refused: lv2's code back, the trigger spoiled, the normal helper mapped again, byte 0 still 0, no record
+PASS a stale 'P' in the file: an OPL start leaves it ('P' at 379 and after)
+PASS a stale 'P', 379 refused: still 'P' (an OPL start never clears it either)
+PASS put back fails: opl_map_left() says so (main.c then refuses every PS2 start until Prism is quit)
+PASS ... and a later failed start that does put it back clears it
+PASS put back: webMAN says 200 but its reply does not name the map back: opl_map_left() says so
+PASS a game that is not an OPL entry: refused, nothing done
+PASS netemu: refused, nothing done
+PASS a model that was not read: refused, nothing done
+PASS files (hwemu): nothing installed: both copied and pinned
+PASS offered: this package carries the files for this console
+PASS offered: not without the carrier in the package
+PASS offered: not without this console's helper in the package
+PASS remove: the carrier and the helper go
+PASS remove: a file of that name that is not the carrier stays
+opl suite: 137 checks, 0 failed

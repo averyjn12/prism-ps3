@@ -112,6 +112,15 @@ static const topic_t topics[] = {
 	  "PPSSPP build 314 or later starts the game at once. Settings, PPSSPP: opens its game list first, "
 	  "makes it show its own list instead, as older builds always do: choose the game again there.\n"
 	  "Quitting a game started this way goes back to the XMB. PPSSPP keeps its own saved games." },
+	/* 0.86 */
+	{ "OPL for Prism",
+	  "OPL (Open PS2 Loader) is at the top of the PS2 list, once for each card slot that holds PS2 games: OPL (SD card), "
+	  "OPL (Memory Stick). It opens OPL with that card's games, for OPL's own settings per game and its cheats.\n"
+	  "It needs the same as a PS2 game from the card: the PS2 setup, and one PS2 game started from the XMB first.\n"
+	  "Games started in OPL save to the console's own PS2 memory cards. OPL never writes to the card.\n"
+	  "Quitting OPL or a game goes back to the XMB.\n"
+	  "OPL's GSM (video modes) does not work on a CECHC / CECHE: 480p freezes games. Leave it off.\n"
+	  "On a CECHA / CECHB, OPL has not been tested on a console yet. Please report how it goes." },
 	{ "The picture is wrong, or Prism closes by itself",
 	  "Prism draws with the console's graphics chip. If the screen stays black or looks broken, quit "
 	  "to the XMB and start Prism again while holding L1 and R1: it then draws the old, slower way.\n"

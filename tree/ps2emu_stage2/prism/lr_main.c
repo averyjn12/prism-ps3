@@ -40,6 +40,71 @@ static void lr_capture(int slot)
 #else
 #define lr_capture(slot)	((void)0)
 #endif
+
+#if PRISM_LR >= 5 && !defined(LR_OPL)
+#include <ps2emu/io.h>
+/* 0.86 start-block capture (2026-11-29; contract lr/app/PS2_CAPTURE_SPEC.md, research
+ * lr/research/ps2_block_per_console_2026-11-29.md 9.1-9.3). What the emulator received for this
+ * start goes into BLK_FILE, which Prism makes (0x1000 bytes, zeroed): in place only, the file is
+ * never created or grown. Byte 0 'P' = a Prism start: 0 is written there and nothing captured.
+ * Otherwise the payload goes to 0x010 and THEN the kind to 0x001. Tried at lr_init and again at
+ * every ATAPI command until the emulator's copy passes its check (memory reads only until then);
+ * the file is opened once per start at most. None of the block's bytes are ever logged: the one
+ * log line carries the open's result, the kind written (0 = 'P' cleared, -1 = file short or
+ * unreadable, untouched) and the poll it ran at (0 = lr_init). */
+#define BLK_FILE	"/tmp/prism_block.bin"	/* = /dev_hdd0/tmp/prism_block.bin */
+#define BLK_FSZ		0x1000
+#if defined(PS2HWEMU)
+/* ps2_emu keeps no raw block: its parsed copy, struct 0x500d68 (0x970 bytes; research 9.1.2).
+ * Init zeroes it, +0x40 included; the service-10 handler stores the block's clock (u64) at +0x40
+ * (0x1f7e0) and, after the unpack, ORs 2 into the u64 at +0x10 (0x1f760-0x1f768). */
+#define BLK_SRC		0x500d68ULL
+#define BLK_LEN		0x970
+#define BLK_KIND	2
+#define BLK_READY()	((*(volatile u64 *)(BLK_SRC + 0x10) & 2) && *(volatile u64 *)(BLK_SRC + 0x40))
+#else
+/* ps2_gxemu's SM receive buffer (struct 0x6E6300): later SM packets land there too, so the block
+ * is taken only while the headers are the block packet's: 01 10 at +0x2F00, 01 00 04 F0 at +0x2F10
+ * (research 9.1.1). */
+#define BLK_SM		0x6E6300ULL
+#define BLK_SRC		(BLK_SM + 0x2F18)
+#define BLK_LEN		0x4F0
+#define BLK_KIND	1
+#define BLK_READY()	(*(volatile u16 *)(BLK_SM + 0x2F00) == 0x0110 && *(volatile u32 *)(BLK_SM + 0x2F10) == 0x010004F0)
+#endif
+static u8 blk_done;
+
+static void __attribute__((noinline)) blk_try(u32 poll)
+{
+	int fd, r = -1;
+	u8 b;
+
+	if (blk_done || !BLK_READY())
+		return;
+	blk_done = 1;
+	fd = ufs_open(0, BLK_FILE);
+	if (fd >= 0)
+	{
+		if (lr_file_size(fd) >= BLK_FSZ && ufs_read(fd, 0, &b, 1) == 1)
+		{
+			if (b == 'P')
+				b = 0;
+			else
+			{
+				ufs_write(fd, 0x10, (void *)BLK_SRC, BLK_LEN);
+				b = BLK_KIND;
+			}
+			/* 'P': 0 at 0x000; a capture: the kind at 0x001, after the payload */
+			ufs_write(fd, b != 0, &b, 1);
+			r = b;
+		}
+		ufs_close(fd);
+	}
+	lr_log("blk: fd %d kind %d poll %u\n", fd, r, poll);
+}
+#else
+#define blk_try(poll)	((void)0)
+#endif
 #define MAX_CHG		20	/* port-change lines kept */
 
 #if defined(PS2HWEMU)
@@ -198,6 +263,7 @@ void lr_init(void)
 	lr_snapshot("t0-entry");
 	slot_check("t0");
 	lr_capture(0);
+	blk_try(0);
 	lr_sig = lr_port_sig();
 	lr_log_flush();
 	lr_g3_maybe("entry");
@@ -217,6 +283,7 @@ void lr_poll(void)
 		return;
 
 	lr_polls++;
+	blk_try(lr_polls);
 	if (lr_atapi_due())
 	{
 		lr_atapi_log("run");

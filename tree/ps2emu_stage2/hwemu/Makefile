@@ -49,6 +49,11 @@ CFLAGS += -DLR_OPL=1
 OBJS += ../prism/lr_hc.o ../prism/lr_usb.o ../prism/lr_opl.o
 else
 OBJS += ../prism/lr_hc.o ../prism/lr_usb.o ../prism/lr_fs.o ../prism/lr_card.o
+# 2026-11-29 (0.86 start-block capture, lr_main.c blk_try): the card-game helper had no room for it
+# (gxemu: 8 bytes before .toc's ALIGN(256)). Prism's own objects drop their traceback tables, debugger
+# metadata after each function that nothing reads at run time (-mtraceback=no). Cobra's objects and the
+# LR_OPL builds are unchanged (byte-identical).
+$(filter ../prism/%,$(OBJS)): CFLAGS += -mtraceback=no
 endif
 endif
 

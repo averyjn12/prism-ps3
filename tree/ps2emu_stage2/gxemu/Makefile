@@ -44,9 +44,18 @@ ifeq ($(LR_GATE),5)
 ifeq ($(LR_OPL),1)
 # OPL for Prism (lr/opl/DESIGN.md): the card window instead of the file system and card layer
 CFLAGS += -DLR_OPL=1
+ifeq ($(LR_OPL_TRACE),1)
+# G2 diagnosis build (11-28): every PS2 read past the carrier recorded in /dev_hdd0/tmp/prism_opl_trace.bin
+CFLAGS += -DLR_OPL_TRACE=1
+endif
 OBJS += ../prism/lr_hc.o ../prism/lr_usb.o ../prism/lr_opl.o
 else
 OBJS += ../prism/lr_hc.o ../prism/lr_usb.o ../prism/lr_fs.o ../prism/lr_card.o
+# 2026-11-29 (0.86 start-block capture, lr_main.c blk_try): the card-game helper had no room for it
+# (gxemu: 8 bytes before .toc's ALIGN(256)). Prism's own objects drop their traceback tables, debugger
+# metadata after each function that nothing reads at run time (-mtraceback=no). Cobra's objects and the
+# LR_OPL builds are unchanged (byte-identical).
+$(filter ../prism/%,$(OBJS)): CFLAGS += -mtraceback=no
 endif
 else
 OBJS += ../prism/lr_net.o ../../lv1/src/hvcall.o ../../lv1/src/device.o

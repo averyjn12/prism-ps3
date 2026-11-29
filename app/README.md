@@ -61,7 +61,9 @@ important, so memory-card writes may be tested on them.
 3. **Direct starts, no XMB in between - DONE in v0.5 (2026-11-22 19:07 CST):** PS1 = webMAN
    `/mount_ps3` + exit-spawn of `ps1_emu.self` (owner: Metal Gear Solid); PS2 = trigger + carrier
    mount + `sys_sm_shutdown(0x8202, block, 0x4F0)` with the block this console's XMB sends
-   (`src/ps2_block.h`, captured from inside ps2_gxemu; owner: San Andreas off exFAT); PS3 =
+   (v0.5-0.85: `src/ps2_block.h`, ONE console's capture sent to every console; owner: San Andreas off
+   exFAT. 0.86: each console's own block, saved by the PS2 helper from an XMB start, `src/ps2cap.c`,
+   `PS2_CAPTURE_SPEC.md`; no capture = no Prism PS2 start until one PS2 game is started from the XMB); PS3 =
    `/mount_ps3` + exit-spawn of the disc's EBOOT (not run yet). Why every other route failed, and
    the firmware addresses: Amendment G5b. webMAN Auto-Play stays OFF (owner).
 4. PS3 / PS1 from exFAT through rawseciso sector lists. (PS3 on FAT32 already works as a folder:
