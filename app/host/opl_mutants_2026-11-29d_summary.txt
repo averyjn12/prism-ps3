@@ -1,0 +1,4 @@
+opl_mutants 2026-11-29d (0.86.1 with lr_hw5c; suite 139 checks): planted 69, killed 68, survived 1, broken 0
+survivor 46 (webMAN's reply in the old 200-byte buffer): equivalent, as in 29c (the reply's X-PS3-Info fits in 200 bytes in every modelled reply)
+new: 68 the A01 card helper back to lr_hw5a KILLED; 69 lr_hw5a not refused KILLED
+64 (superseded OPL builds not refused) SURVIVED on the first run: the lr_hw5c refusal text matched the OPL check; check tightened to the OPL line's own echo, KILLED on rerun

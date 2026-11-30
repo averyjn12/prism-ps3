@@ -1,0 +1,218 @@
+baseline (unmutated copy): every check passed 
+ 1 KILLED   trigger: no lun= line (3 FAIL line(s))
+      FAIL trigger lun 0: "PRISMLR1\nmode=opl\nlun=0\n" then '\n' to 512 bytes, no NUL: not those bytes
+      FAIL trigger lun 1: "PRISMLR1\nmode=opl\nlun=1\n" then '\n' to 512 bytes, no NUL: not those bytes
+      FAIL trigger lun 2: "PRISMLR1\nmode=opl\nlun=2\n" then '\n' to 512 bytes, no NUL: not those bytes
+ 2 KILLED   trigger: padded with NUL, not '\n' (3 FAIL line(s))
+      FAIL trigger lun 0: "PRISMLR1\nmode=opl\nlun=0\n" then '\n' to 512 bytes, no NUL: not those bytes
+      FAIL trigger lun 1: "PRISMLR1\nmode=opl\nlun=1\n" then '\n' to 512 bytes, no NUL: not those bytes
+      FAIL trigger lun 2: "PRISMLR1\nmode=opl\nlun=2\n" then '\n' to 512 bytes, no NUL: not those bytes
+ 3 KILLED   trigger: snprintf's NUL left in the padding (3 FAIL line(s))
+      FAIL trigger lun 0: "PRISMLR1\nmode=opl\nlun=0\n" then '\n' to 512 bytes, no NUL: not those bytes
+      FAIL trigger lun 1: "PRISMLR1\nmode=opl\nlun=1\n" then '\n' to 512 bytes, no NUL: not those bytes
+      FAIL trigger lun 2: "PRISMLR1\nmode=opl\nlun=2\n" then '\n' to 512 bytes, no NUL: not those bytes
+ 4 KILLED   trigger: a LUN 3 allowed (1 FAIL line(s))
+      FAIL trigger: no LUN -1 or 3 (the reader has three slots): made one
+ 5 KILLED   trigger: written one byte short (15 FAIL line(s))
+      FAIL gxemu lun 0: a valid start returns 0 (lv2 going down) and calls syscall 379 once: could not write OPL's trigger file (-5)
+      FAIL gxemu lun 1: a valid start returns 0 (lv2 going down) and calls syscall 379 once: could not write OPL's trigger file (-5)
+      FAIL gxemu lun 2: a valid start returns 0 (lv2 going down) and calls syscall 379 once: could not write OPL's trigger file (-5)
+ 6 KILLED   trigger: not written at all (18 FAIL line(s))
+      FAIL opl.c and opl_core.c build with -Wall -Wextra and no warning: /tmp/prism_opl_mut/m/src/opl.c:191:12: warning: ‘arm’ defined but not used [-Wunuse
+      FAIL gxemu lun 0: in order: the helper's sha read, the trigger, the map, the mount, syscall 379 (6 -1 20 23 37): out of order
+      FAIL gxemu lun 0: at syscall 379 the trigger file /dev_hdd0/tmp/prism_lr.cfg holds exactly the 512-byte opl trigger: not the trigger
+ 7 KILLED   helper: gxemu and hwemu swapped (34 FAIL line(s))
+      FAIL helper: CECHC / CECHE (family 2) = gxemu: ps2gxemu_stage2.bin -> its own helper, trigger prism_lr.cfg, the gxemu ship-set sha: another choice
+      FAIL helper: CECHA / CECHB (family 1) = hwemu: ps2hwemu_stage2.bin -> its own helper, trigger prism_a01.cfg, the hwemu ship-set sha: another choice
+      FAIL gxemu lun 0: at syscall 379 the emulator's stage2 (/dev_flash/ps2emu/ps2hwemu_stage2.bin) reads the gxemu OPL helper (the ship set's sha256): ano
+ 8 KILLED   helper: netemu offered gxemu's (2 FAIL line(s))
+      FAIL helper: netemu (family 3), a model not read (0) and a console without PS2 play get none: one was offered
+      FAIL entries: none on netemu or an unread model, card games or not: an entry
+ 9 KILLED   helper: a model not read offered gxemu's (2 FAIL line(s))
+      FAIL helper: netemu (family 3), a model not read (0) and a console without PS2 play get none: one was offered
+      FAIL entries: none on netemu or an unread model, card games or not: an entry
+10 KILLED   helper: no PS2 play still offered (1 FAIL line(s))
+      FAIL helper: netemu (family 3), a model not read (0) and a console without PS2 play get none: one was offered
+11 KILLED   helper: hwemu maps gxemu's stage2 path (4 FAIL line(s))
+      FAIL helper: CECHA / CECHB (family 1) = hwemu: ps2hwemu_stage2.bin -> its own helper, trigger prism_a01.cfg, the hwemu ship-set sha: another choice
+      FAIL hwemu lun 0: only this console's stage2 path was mapped; the other console's trigger file was not written: touched
+      FAIL hwemu lun 1: only this console's stage2 path was mapped; the other console's trigger file was not written: touched
+12 KILLED   helper: hwemu's trigger in gxemu's file (4 FAIL line(s))
+      FAIL helper: CECHA / CECHB (family 1) = hwemu: ps2hwemu_stage2.bin -> its own helper, trigger prism_a01.cfg, the hwemu ship-set sha: another choice
+      FAIL hwemu lun 0: only this console's stage2 path was mapped; the other console's trigger file was not written: touched
+      FAIL hwemu lun 1: only this console's stage2 path was mapped; the other console's trigger file was not written: touched
+13 KILLED   helper: gxemu's installed at the opl3c helper's name (8 FAIL line(s))
+      FAIL the opl3c helper's name (/dev_hdd0/tmp/prism_stage2_opl.bin) is in no app source: opl_core.c
+      FAIL helper: neither is the 11-28 opl3c helper's name on the E01 (/dev_hdd0/tmp/prism_stage2_opl.bin): it is
+      FAIL gxemu lun 0: the opl3c helper (/dev_hdd0/tmp/prism_stage2_opl.bin) was never opened, mapped or changed: used
+14 KILLED   helper: hwemu's installed at the opl3c helper's name (6 FAIL line(s))
+      FAIL the opl3c helper's name (/dev_hdd0/tmp/prism_stage2_opl.bin) is in no app source: opl_core.c
+      FAIL helper: neither is the 11-28 opl3c helper's name on the E01 (/dev_hdd0/tmp/prism_stage2_opl.bin): it is
+      FAIL hwemu lun 0: the opl3c helper (/dev_hdd0/tmp/prism_stage2_opl.bin) was never opened, mapped or changed: used
+15 KILLED   helper: both at one name (2 FAIL line(s))
+      FAIL helper: the two helpers have places of their own on the hard disk (not each other's, not the normal helpers'): shared
+      FAIL files (hwemu): nothing installed: both copied and pinned: 
+16 KILLED   pin: gxemu's sha256 one digit off (18 FAIL line(s))
+      FAIL pins: opl_core.c holds lr/out/lr_opl_3e_g5.tested and lr_opl_3f_hw.tested, and they are the ship sets' files: a pin differs
+      FAIL helper: CECHC / CECHE (family 2) = gxemu: ps2gxemu_stage2.bin -> its own helper, trigger prism_lr.cfg, the gxemu ship-set sha: another choice
+      FAIL gxemu lun 0: a valid start returns 0 (lv2 going down) and calls syscall 379 once: the OPL helper is not the tested build: reinstall Prism
+17 KILLED   pin: the opl3c gxemu build pinned (19 FAIL line(s))
+      FAIL pins: opl_core.c holds lr/out/lr_opl_3e_g5.tested and lr_opl_3f_hw.tested, and they are the ship sets' files: a pin differs
+      FAIL pins: never the superseded opl3c pair (lr_opl_g5.tested, lr_opl_hw.tested): an opl3c pin
+      FAIL helper: CECHC / CECHE (family 2) = gxemu: ps2gxemu_stage2.bin -> its own helper, trigger prism_lr.cfg, the gxemu ship-set sha: another choice
+18 KILLED   pin: the carrier's sha256 one digit off (22 FAIL line(s))
+      FAIL pins: opl_core.h's carrier sha256 and size are the ship set's Prism OPL.iso (61cdc7d2...): differs
+      FAIL carrier: its sha256 pin is the ship set's "Prism OPL.iso" and its size: another file
+      FAIL gxemu lun 0: a valid start returns 0 (lv2 going down) and calls syscall 379 once: Prism OPL.iso is not the tested build: reinstall Prism
+19 KILLED   sha: an installed helper is trusted by its name (3 FAIL line(s))
+      FAIL wrong sha: installed and packaged helper both wrong: refused, nothing done: 
+      FAIL wrong sha: a short carrier already on the hard disk and a bad one in the package: refused: 
+      FAIL repair: a hard-disk helper and carrier that are not the tested ones are replaced from the package, then started: 
+20 KILLED   sha: a copy is trusted without a check (5 FAIL line(s))
+      FAIL wrong sha: the package's helper is not the tested build: refused before the trigger, the map, the mount and 379: 
+      FAIL wrong sha: ... and the bad copy is not left on the hard disk: left
+      FAIL wrong sha: installed and packaged helper both wrong: refused, nothing done: 
+21 KILLED   sha: a bad copy left on the hard disk (2 FAIL line(s))
+      FAIL wrong sha: ... and the bad copy is not left on the hard disk: left
+      FAIL wrong sha: the carrier is not the tested image: refused, nothing done: Prism OPL.iso is not the tested build: reinstall Prism
+22 KILLED   sha: the carrier not checked (10 FAIL line(s))
+      FAIL gxemu lun 0: the carrier mounted is /dev_hdd0/PS2ISO/Prism OPL.iso, which holds the ship set's bytes: another one
+      FAIL gxemu lun 1: the carrier mounted is /dev_hdd0/PS2ISO/Prism OPL.iso, which holds the ship set's bytes: another one
+      FAIL gxemu lun 2: the carrier mounted is /dev_hdd0/PS2ISO/Prism OPL.iso, which holds the ship set's bytes: another one
+23 KILLED   sha: any sha256 matches (7 FAIL line(s))
+      FAIL wrong sha: the package's helper is not the tested build: refused before the trigger, the map, the mount and 379: 
+      FAIL wrong sha: ... and the bad copy is not left on the hard disk: left
+      FAIL wrong sha: installed and packaged helper both wrong: refused, nothing done: 
+24 KILLED   lists: the carrier never recognised (1 FAIL line(s))
+      FAIL lists: "Prism OPL.iso" is recognised in any folder and any case, and nothing else is: wrong for "/dev_hdd0/PS2ISO/Prism OPL.iso"
+25 KILLED   lists: the carrier only in its exact case (2 FAIL line(s))
+      FAIL opl.c and opl_core.c build with -Wall -Wextra and no warning: /tmp/prism_opl_mut/m/src/opl_core.c:46:12: warning: ‘lower’ defined but not used [-
+      FAIL lists: "Prism OPL.iso" is recognised in any folder and any case, and nothing else is: wrong for "/PS2ISO/PRISM OPL.ISO"
+26 KILLED   lists: any name starting so is the carrier (1 FAIL line(s))
+      FAIL lists: "Prism OPL.iso" is recognised in any folder and any case, and nothing else is: wrong for "/dev_hdd0/PS2ISO/Prism OPL.iso.bak"
+27 KILLED   lists: games.c lists the carrier from a PS2ISO folder (1 FAIL line(s))
+      FAIL games.c: the hard-disk / USB PS2ISO scan (scan_fs_ps2) leaves the carrier out by name, and by its marker as before: not both tests
+28 KILLED   lists: games.c lists the carrier from a card (1 FAIL line(s))
+      FAIL games.c: the card scan (scan_ps2) leaves the carrier out: no opl_is_carrier test in scan_ps2
+29 KILLED   entries: one per slot, games or not (13 FAIL line(s))
+      FAIL entries: two SD games and one hard-disk game: ONE entry, "OPL (SD card)", lun 1: not one SD entry
+      FAIL entries: its path is not the carrier's (the face would hand that to webMAN) and is a list field (no tab, no line end): it is
+      FAIL entries: a slot counts only with a PS2 game file on it (a disc shortcut does not): wrong slots
+30 KILLED   entries: hard-disk games count (3 FAIL line(s))
+      FAIL entries: two SD games and one hard-disk game: ONE entry, "OPL (SD card)", lun 1: not one SD entry
+      FAIL entries: its path is not the carrier's (the face would hand that to webMAN) and is a list field (no tab, no line end): it is
+      FAIL entries: no card game, no entry (hard disk and USB games do not count): an entry
+31 KILLED   entries: a disc shortcut counts (1 FAIL line(s))
+      FAIL entries: a slot counts only with a PS2 game file on it (a disc shortcut does not): wrong slots
+32 KILLED   entries: on netemu too (1 FAIL line(s))
+      FAIL entries: none on netemu or an unread model, card games or not: an entry
+33 KILLED   entries: no CECHA/CECHB note (1 FAIL line(s))
+      FAIL entries: on a CECHA / CECHB the entry itself says OPL is untested there (the face shows the name, not the console): no note
+34 KILLED   entries: the carrier's own path (26 FAIL line(s))
+      FAIL entries: two SD games and one hard-disk game: ONE entry, "OPL (SD card)", lun 1: not one SD entry
+      FAIL entries: its path is not the carrier's (the face would hand that to webMAN) and is a list field (no tab, no line end): it is
+      FAIL entries: games in all three slots: three entries, Memory Stick lun 0, SD lun 1, CompactFlash lun 2: not one per slot
+35 KILLED   entries: the LUN one off (9 FAIL line(s))
+      FAIL entries: two SD games and one hard-disk game: ONE entry, "OPL (SD card)", lun 1: not one SD entry
+      FAIL entries: games in all three slots: three entries, Memory Stick lun 0, SD lun 1, CompactFlash lun 2: not one per slot
+      FAIL entries: a slot counts only with a PS2 game file on it (a disc shortcut does not): wrong slots
+36 KILLED   entries: past the end of a full list (2 FAIL line(s))
+      FAIL opl.c and opl_core.c build with -Wall -Wextra and no warning: /tmp/prism_opl_mut/m/src/opl_core.c: In function ‘opl_add_entries’:
+      FAIL entries: a full list gets none: past the end
+37 KILLED   entries: any game with such a path taken for one (1 FAIL line(s))
+      FAIL entries: a game whose path looks like an entry's is not an entry (kind): taken for one
+38 KILLED   entries: games.c never adds them (1 FAIL line(s))
+      FAIL games.c: the OPL entries are added after every PS2 scan, for this console's OPL only: not after the scans, or not opl_emu_offered()
+39 KILLED   entries: offered without the files in the package (3 FAIL line(s))
+      FAIL opl.c and opl_core.c build with -Wall -Wextra and no warning: /tmp/prism_opl_mut/m/src/opl.c:55:12: warning: ‘exists’ defined but not used [-Wunu
+      FAIL offered: not without the carrier in the package: offered
+      FAIL offered: not without this console's helper in the package: offered
+40 KILLED   start: no capture still starts (2 FAIL line(s))
+      FAIL no capture: nothing written: no trigger, no map, no mount, no syscall 379, no helper or carrier copied: something was done
+      FAIL a capture of a kind Prism does not know: not started, nothing done: started
+41 KILLED   start: 'P' written (the normal send) (13 FAIL line(s))
+      FAIL gxemu lun 0: an OPL start leaves the capture file's byte 0 alone (not 'P' at syscall 379, the file unchanged): written
+      FAIL gxemu lun 0: no record of a sent block (no echo line for a start no capturing helper saw): made
+      FAIL gxemu lun 1: an OPL start leaves the capture file's byte 0 alone (not 'P' at syscall 379, the file unchanged): written
+42 KILLED   start: the sha check after the trigger (10 FAIL line(s))
+      FAIL gxemu lun 0: in order: the helper's sha read, the trigger, the map, the mount, syscall 379 (8 6 22 25 39): out of order
+      FAIL gxemu lun 1: in order: the helper's sha read, the trigger, the map, the mount, syscall 379 (8 6 22 25 39): out of order
+      FAIL gxemu lun 2: in order: the helper's sha read, the trigger, the map, the mount, syscall 379 (8 6 22 25 39): out of order
+43 KILLED   start: mounted before the map (10 FAIL line(s))
+      FAIL gxemu lun 0: in order: the helper's sha read, the trigger, the map, the mount, syscall 379 (6 18 23 22 40): out of order
+      FAIL gxemu lun 1: in order: the helper's sha read, the trigger, the map, the mount, syscall 379 (6 18 23 22 40): out of order
+      FAIL gxemu lun 2: in order: the helper's sha read, the trigger, the map, the mount, syscall 379 (6 18 23 22 40): out of order
+44 KILLED   start: webMAN's reply not read (its status believed) (4 FAIL line(s))
+      FAIL map: webMAN says 200 but its reply does not name the map: not started, no mount: 
+      FAIL map: webMAN's reply cut before the paths: not confirmed, not started: 
+      FAIL map: webMAN's reply names another target: not confirmed, not started: 
+45 KILLED   start: webMAN's reply: the target not checked (1 FAIL line(s))
+      FAIL map: webMAN's reply names another target: not confirmed, not started: 
+46 SURVIVED start: webMAN's reply read into the old 200-byte buffer
+47 KILLED   start: the map not asked again before 379 (2 FAIL line(s))
+      FAIL map asked again before 379: the XMB mapped the normal helper back after the mount: mapped again, the OPL helper at 379: 
+      FAIL map asked again before 379: webMAN refuses it the second time: not started, trigger spoiled, normal helper mapped back: 
+48 KILLED   start: the stage2 mapped to the normal helper (6 FAIL line(s))
+      FAIL map: webMAN refuses it: not started (no mount, no 379), the trigger spoiled ('x'), the normal helper mapped again: webMAN did not confirm the map
+      FAIL map: webMAN says 200 but its reply does not name the map: not started, no mount: webMAN did not confirm the map of the PS2 stage2 to the OPL help
+      FAIL map: webMAN's reply names another target: not confirmed, not started: webMAN did not confirm the map of the PS2 stage2 to the OPL helper the seco
+49 KILLED   start: the package's carrier mounted (6 FAIL line(s))
+      FAIL gxemu lun 0: the carrier mounted is /dev_hdd0/PS2ISO/Prism OPL.iso, which holds the ship set's bytes: another one
+      FAIL gxemu lun 1: the carrier mounted is /dev_hdd0/PS2ISO/Prism OPL.iso, which holds the ship set's bytes: another one
+      FAIL gxemu lun 2: the carrier mounted is /dev_hdd0/PS2ISO/Prism OPL.iso, which holds the ship set's bytes: another one
+50 KILLED   start: hand_over never called (6 FAIL line(s))
+      FAIL gxemu lun 0: hand_over called once, after the mount, before syscall 379: not so
+      FAIL gxemu lun 1: hand_over called once, after the mount, before syscall 379: not so
+      FAIL gxemu lun 2: hand_over called once, after the mount, before syscall 379: not so
+51 KILLED   start: a refused mount not put back (4 FAIL line(s))
+      FAIL put back: no normal helper on the hard disk: nothing mapped to it, opl_map_left() says so: webMAN did not take the mount (404)
+      FAIL mount refused: not started, the trigger spoiled, the normal helper mapped again (and shown in force): webMAN did not take the mount (404)
+      FAIL put back fails: opl_map_left() says so (main.c then refuses every PS2 start until Prism is quit): not said
+52 KILLED   start: a refused 379 not put back (1 FAIL line(s))
+      FAIL 379 refused: lv2's code back, the trigger spoiled, the normal helper mapped again, byte 0 still 0, no record: the PS2 hand-over was refused (lv2 
+53 KILLED   put back: the trigger not spoiled (4 FAIL line(s))
+      FAIL map: webMAN refuses it: not started (no mount, no 379), the trigger spoiled ('x'), the normal helper mapped again: webMAN did not take the map of
+      FAIL mount refused: not started, the trigger spoiled, the normal helper mapped again (and shown in force): webMAN did not take the mount (404)
+      FAIL map asked again before 379: webMAN refuses it the second time: not started, trigger spoiled, normal helper mapped back: webMAN did not confirm th
+54 KILLED   put back: the normal helper not mapped back (4 FAIL line(s))
+      FAIL mount refused: not started, the trigger spoiled, the normal helper mapped again (and shown in force): webMAN did not take the mount (404)
+      FAIL 379 refused: lv2's code back, the trigger spoiled, the normal helper mapped again, byte 0 still 0, no record: the PS2 hand-over was refused (lv2 
+      FAIL put back fails: opl_map_left() says so (main.c then refuses every PS2 start until Prism is quit): not said
+55 KILLED   put back: never says the map is left (3 FAIL line(s))
+      FAIL put back: no normal helper on the hard disk: nothing mapped to it, opl_map_left() says so: webMAN did not take the mount (404)
+      FAIL put back fails: opl_map_left() says so (main.c then refuses every PS2 start until Prism is quit): not said
+      FAIL put back: webMAN says 200 but its reply does not name the map back: opl_map_left() says so: not said
+56 KILLED   put back: mapped to a normal helper that is not there (2 FAIL line(s))
+      FAIL opl.c and opl_core.c build with -Wall -Wextra and no warning: /tmp/prism_opl_mut/m/src/opl.c: In function ‘put_back’:
+      FAIL put back: no normal helper on the hard disk: nothing mapped to it, opl_map_left() says so: webMAN did not take the mount (404)
+57 KILLED   remove: any file of the carrier's name deleted (1 FAIL line(s))
+      FAIL remove: a file of that name that is not the carrier stays: deleted
+58 KILLED   remove: the helpers kept (1 FAIL line(s))
+      FAIL remove: the carrier and the helper go: left, or the opl3c file touched
+59 KILLED   main.c: an OPL entry started as a game (1 FAIL line(s))
+      FAIL main.c: start() sends an OPL entry to start_opl before any game check: not the first thing
+60 KILLED   main.c: PS2 starts go on with the OPL map left (1 FAIL line(s))
+      FAIL main.c: start() refuses every PS2 start while a failed OPL start's map is left, before the capture check: no such refusal
+61 KILLED   main.c: OPL without the PS2 setup check (1 FAIL line(s))
+      FAIL main.c: start_opl() asks ps2_ready() (the PS2 setup) and shows ps2cap's message for PS2CAP_NOT_SENT: not so
+62 KILLED   main.c: no capture message for OPL (1 FAIL line(s))
+      FAIL main.c: start_opl() asks ps2_ready() (the PS2 setup) and shows ps2cap's message for PS2CAP_NOT_SENT: not so
+63 KILLED   ps2cap.c: the OPL send writes 'P' (7 FAIL line(s))
+      FAIL gxemu lun 0: an OPL start leaves the capture file's byte 0 alone (not 'P' at syscall 379, the file unchanged): written
+      FAIL gxemu lun 1: an OPL start leaves the capture file's byte 0 alone (not 'P' at syscall 379, the file unchanged): written
+      FAIL gxemu lun 2: an OPL start leaves the capture file's byte 0 alone (not 'P' at syscall 379, the file unchanged): written
+64 KILLED   build_app.sh: the superseded builds not refused (1 FAIL line(s))
+      FAIL build_app.sh: packages both OPL helpers and the carrier from the ship set, pinned, and refuses the opl3c pair: not so
+65 KILLED   build_app.sh: the A01 helper from release_086 (the 0.86 opl3e) (1 FAIL line(s))
+      FAIL build_app.sh: packages both OPL helpers and the carrier from the ship set, pinned, and refuses the opl3c pair: not so
+66 KILLED   opl_core.c: the A01 pin back to the 0.86 opl3e (7 FAIL line(s))
+      FAIL pins: opl_core.c holds lr/out/lr_opl_3e_g5.tested and lr_opl_3f_hw.tested, and they are the ship sets' files: a pin differs
+      FAIL pins: never the superseded 0.86 CECHA / CECHB helper (lr_opl_3e_hw.tested: no games, no Bluetooth on the A01): the opl3e A01 pin
+      FAIL helper: CECHA / CECHB (family 1) = hwemu: ps2hwemu_stage2.bin -> its own helper, trigger prism_a01.cfg, the hwemu ship-set sha: another choice
+67 KILLED   build_app.sh: the carrier not packaged (1 FAIL line(s))
+      FAIL build_app.sh: packages both OPL helpers and the carrier from the ship set, pinned, and refuses the opl3c pair: not so
+68 KILLED   build_app.sh: the A01 card helper back to 0.86's lr_hw5a (1 FAIL line(s))
+      FAIL build_app.sh: the A01 card helper is lr_hw5c, pinned by lr_hw5c.tested (9643af40), 0.86's lr_hw5a refused: not so
+69 KILLED   build_app.sh: 0.86's lr_hw5a not refused (1 FAIL line(s))
+      FAIL build_app.sh: the A01 card helper is lr_hw5c, pinned by lr_hw5c.tested (9643af40), 0.86's lr_hw5a refused: not so
+planted 69: killed 68, survived 1, broken 0

@@ -25,11 +25,11 @@ typedef int64_t  s64;
 #if defined(LR_OPL) && defined(LR_OPL_TRACE) && !defined(PS2HWEMU)
 #define LR_VERSION	"2026-11-28-opl3e-trace"	/* G2 diagnosis: every PS2 read recorded (lr_opl.c trace()) */
 #elif defined(LR_OPL) && defined(PS2HWEMU)
-#define LR_VERSION	"2026-11-28-opl3e-a01"	/* the OPL helper (lr_opl.c), lr/opl/DESIGN.md */
+#define LR_VERSION	"2026-11-29-opl3f-a01"	/* the OPL helper (lr_opl.c), lr/opl/DESIGN.md; opl3f: A01 read-ahead */
 #elif defined(LR_OPL)
-#define LR_VERSION	"2026-11-28-opl3e"	/* G1W stream (bit 10), opl3e: one READ per call by default */
+#define LR_VERSION	"2026-11-29-opl3f"	/* G1W stream (bit 10), opl3e: one READ per call by default; opl3f: A01 read-ahead */
 #elif defined(PS2HWEMU)
-#define LR_VERSION	"2026-11-29-a01-blk"	/* 0.86: the start-block capture (lr_main.c blk_try); a01a + the hook */
+#define LR_VERSION	"2026-11-29-a01c"	/* a01c: waits for the emulator's BT before the reader (lr_card.c); 0.86 a01-blk before */
 #else
 #define LR_VERSION	"2026-11-29-blk"	/* 0.86: the start-block capture (lr_main.c blk_try); 11-22q + the hook */
 #endif
@@ -246,6 +246,10 @@ static inline void lr_wr(u64 base, u32 off, u32 v)
 /* lr_hc.c: cooperative use of the emulator's running EHCI controller */
 void lr_hc_probe(const char *tag);	/* read-only: the emulator's port state and async ring */
 int  lr_hc_attach(void);
+#if defined(PS2HWEMU)
+int  lr_hc_emu_bt_up(void);	/* a01c: read-only; 1 once the emulator's own device (29..31) has a bulk pipe */
+#define LR_BT_WAIT_MS	3000u	/* a01c, the card-game helper: the most stage2 entry waits for it (lr_card.c) */
+#endif
 int  lr_hc_port_reset(void);
 void lr_hc_pipe(int q, u32 addr, u32 ep, u32 mps);
 void lr_hc_toggle0(int q);

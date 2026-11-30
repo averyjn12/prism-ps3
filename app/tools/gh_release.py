@@ -38,7 +38,7 @@ elif sys.argv[1] == "create":
     if thanks not in notes:
         sys.exit("the release notes do not carry app/repo/THANKS.md: run mk_release.py again")
     # 1.00 is a full release, not a pre-release (Bananafuzzbuddy, 2026-11-27); a draft until Bananafuzzbuddy publishes it, as always
-    pre = float(ver) < 1.0
+    pre = tuple(int(x) for x in ver.split(".")) < (1, 0)	# 0.86.1: float("0.86.1") fails
     body = {"tag_name": "v" + ver, "target_commitish": sha, "name": "Prism " + ver, "body": notes, "draft": True, "prerelease": pre}
     r = call(API + "/releases", json.dumps(body).encode())
     print("created draft %s, tag %s at %s" % (r["id"], r["tag_name"], sha[:7]))

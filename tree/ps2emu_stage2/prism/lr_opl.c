@@ -177,6 +177,38 @@ void lr_carrier(int fd)
 	carrier_fd = fd;
 }
 
+#if defined(PS2HWEMU)
+/* a01c (11-29, the CECHA01 field log; lr_hc.c lr_hc_emu_bt_up): while the emulator's Bluetooth is not addressed, the
+ * reader is left alone (our queue heads are in the ring, nothing is sent). The card comes up on the first PS2 read that
+ * finds the BT addressed, or after LR_OPL_BT_WAIT_MS, or at once when the PS2 asks for the card (a window or command
+ * sector: OPL's driver is starting). The last two log that the BT was NOT addressed: the old hazard, kept as a fallback. */
+#define LR_OPL_BT_WAIT_MS	8000u	/* the OPL helper waits without blocking: longer */
+static u8 card_wait;
+static u64 wait_t0;
+
+static void card_up(const char *why)
+{
+	card_wait = 0;
+	lr_log("opl: card brought up %u ms after entry: %s\n", (u32)((lr_tb() - wait_t0) / LR_TB_PER_MS), why);
+	card_r = bring_up(1);
+	card_ready = (card_r == 0);
+	saved_blocks = lr_blk_count;
+	lr_log("opl: card %d, %u blocks; window at %u (+%u), commands at %u\n", card_r, lr_blk_count, LR_OPL_W, LR_OPL_N,
+		LR_OPL_C);
+	lr_log_flush();
+}
+
+static void card_wait_step(int need)
+{
+	if (lr_hc_emu_bt_up())
+		card_up("the emulator's Bluetooth is addressed");
+	else if (need)
+		card_up("the PS2 asked for the card first; the emulator's Bluetooth is NOT addressed");
+	else if (lr_tb() - wait_t0 > (u64)LR_OPL_BT_WAIT_MS * LR_TB_PER_MS)
+		card_up("waited the limit; the emulator's Bluetooth is NOT addressed");
+}
+#endif
+
 void lr_card_init(void)
 {
 	cfg_load();
@@ -185,6 +217,18 @@ void lr_card_init(void)
 		return;
 
 	opl_on = 1;
+#if defined(PS2HWEMU)
+	if (lr_emu_usb_started() && lr_hc_attach() == 0 && !lr_hc_emu_bt_up())
+	{
+		card_wait = 1;
+		wait_t0 = lr_tb();
+		card_r = LR_E_STATE;
+		card_ready = 0;
+		lr_log("opl: the emulator has not addressed its Bluetooth yet (no bulk queue head at 29..31): the card waits\n");
+		lr_log_flush();
+		return;
+	}
+#endif
 	card_r = bring_up(1);
 	card_ready = (card_r == 0);
 	saved_blocks = lr_blk_count;
@@ -821,13 +865,18 @@ static int card_read(u64 coff, u8 *buf, u32 len)
 int lr_iso_read(int fd, u64 off, void *buf, u64 len)
 {
 	u8 *b = (u8 *)buf;
-	u64 left = len;
+	u64 left = len, sec0;
 	u64 t0, t1;
 	u32 us;
 
 	if (!opl_on)
 		return ufs_read(fd, off, buf, len);
 
+	sec0 = off / 2048;	/* the sector the PS2 asked for: a read-ahead runs on from it */
+#if defined(PS2HWEMU)
+	if (card_wait)
+		card_wait_step(sec0 >= LR_OPL_W);
+#endif
 	t0 = lr_tb();
 	while (left)
 	{
@@ -868,15 +917,23 @@ int lr_iso_read(int fd, u64 off, void *buf, u64 len)
 			take = 2048 - at;
 			if (take > left)
 				take = (u32)left;
-			if (sec >= LR_OPL_T)
-				set_tune((u32)(sec - LR_OPL_T));
-			else
-				cur_k = (u32)(sec - LR_OPL_C);
-			st.cmds++;
+			/* opl3f (11-29, the CECHA01 field log): the A01's ps2_emu reads 16 sectors FROM the one the PS2 asked
+			 * for and keeps the block (hwemu fn 0x22ac4). Only the asked sector, the first of the read, is a
+			 * command; the rest are answered with the header as it stands, changing nothing, so a sector the
+			 * emulator later serves from its block never claims a window or tuning the helper is not on. */
+			if (sec == sec0)
+			{
+				if (sec >= LR_OPL_T)
+					set_tune((u32)(sec - LR_OPL_T));
+				else
+					cur_k = (u32)(sec - LR_OPL_C);
+				st.cmds++;
+				if (st.cmds <= 8)
+					lr_log("opl: command sector %u (read of %u): window %u tuning %u\n", (u32)sec, (u32)(len / 2048),
+						cur_k, tune);
+			}
 			header(one);
 			memcpy(b, one + at, take);
-			if (st.cmds <= 4)
-				lr_log("opl: command sector %u: window %u tuning %u\n", (u32)sec, cur_k, tune);
 		}
 		else
 		{

@@ -309,6 +309,41 @@ static void qh_idle(u32 *h)
 	vwr(h + 3, 0);
 }
 
+#if defined(PS2HWEMU)
+/* a01c (11-29, the CECHA01 field log lr/bench/a01_tester_2026-11-29_opl1, lr/opl/DESIGN.md "A01 Bluetooth"): at stage2
+ * entry the A01's ps2_emu may not have addressed its own Bluetooth controller yet (class e0, UHC1 port 2; its only queue
+ * head is address 31's idle control QH, with no bulk pipes). While the BT sits at address 0 it hears the reader's
+ * SET_ADDRESS too and leaves for our address ("addr 127 is not the reader ... e0 01 01"); the emulator then loses it,
+ * and the pads and the reader drop. Read-only, after attach: 1 once a queue head between the head and the sentinel
+ * belongs to the emulator's EHCI devices (29..31, lr/re_notes/usb_front_ports_g8 3.2) and is NOT endpoint 0, i.e. a bulk
+ * pipe the emulator opened after configuring the device (the E01's BT has its ACL pipes at entry). */
+int lr_hc_emu_bt_up(void)
+{
+	u32 *head, *sent, *p;
+	int n;
+
+	if (!attached || broken)
+		return 0;
+	head = *(u32 **)(u64)GX_RING_HEAD;
+	sent = *(u32 **)(u64)GX_RING_SENT;
+	if (!in_region(head) || !in_region(sent))
+		return 0;
+	for (p = head, n = 0; n < 2200 && p != sent; n++)
+	{
+		u32 link = vrd(p), ep = vrd(p + 1), a = ep & 0x7f;
+
+		if (a >= 29 && a <= 31 && (ep & 0xf00))
+			return 1;
+		if ((link & 7) != LINK_QH || (link & ~0x1fu) < (u32)bbase)
+			return 0;
+		p = (u32 *)(pbase + ((link & ~0x1fu) - (u32)bbase));
+		if (!in_region(p))
+			return 0;
+	}
+	return 0;
+}
+#endif
+
 int lr_hc_attach(void)
 {
 	u32 *sent, *head, cmd, sts, link;

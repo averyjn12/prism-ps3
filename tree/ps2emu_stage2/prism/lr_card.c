@@ -212,6 +212,18 @@ static int bring_up(int first)
 		if (r)
 			return r;
 	}
+#if defined(PS2HWEMU)
+	/* a01c (11-29, the CECHA01 field log; lr_hc.c lr_hc_emu_bt_up): the emulator's Bluetooth may still be at address 0
+	 * at entry, where the reader's SET_ADDRESS would move it. Nothing is sent until it is addressed, or the limit. */
+	if (first == 1)
+	{
+		u32 t;
+
+		for (t = 0; t < LR_BT_WAIT_MS && !lr_hc_emu_bt_up(); t += 10)
+			lr_mdelay(10);
+		lr_log("usb: emulator BT %s, %u ms\n", t < LR_BT_WAIT_MS ? "addressed" : "NOT addressed", t);
+	}
+#endif
 
 	r = lr_hc_port_reset();
 	if (r)

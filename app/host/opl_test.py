@@ -25,6 +25,8 @@ if "--src" in sys.argv:
     SRC = os.path.abspath(sys.argv[sys.argv.index("--src") + 1])
 APP = os.path.dirname(SRC) if "--src" in sys.argv else os.path.normpath(os.path.join(HERE, ".."))
 SHIP = os.path.join(LR, "opl", "carrier", "out", "release_086")
+# 0.86.1: the CECHA / CECHB helper is opl3f from release_087_a01 (SHIPSET_087_A01.md); the rest stays release_086
+SHIP_A01 = os.path.join(LR, "opl", "carrier", "out", "release_087_a01")
 PINS = os.path.join(LR, "out")
 W = os.environ.get("OPL_W", "/tmp/prism_opl_test")
 os.makedirs(W, exist_ok=True)
@@ -68,9 +70,9 @@ def body(text, head):
 
 
 # ---------------------------------------------------------------- inputs (a missing input is never a pass)
-GX, HW, ISO = os.path.join(SHIP, "lr_opl_3e_g5.bin"), os.path.join(SHIP, "lr_opl_3e_hw.bin"), os.path.join(SHIP, "Prism OPL.iso")
-for p in (GX, HW, ISO, os.path.join(SHIP, "SHA256SUMS")) + tuple(os.path.join(PINS, f) for f in
-          ("lr_opl_3e_g5.tested", "lr_opl_3e_hw.tested", "lr_opl_g5.tested", "lr_opl_hw.tested")):
+GX, HW, ISO = os.path.join(SHIP, "lr_opl_3e_g5.bin"), os.path.join(SHIP_A01, "lr_opl_3f_hw.bin"), os.path.join(SHIP, "Prism OPL.iso")
+for p in (GX, HW, ISO, os.path.join(SHIP, "SHA256SUMS"), os.path.join(SHIP_A01, "SHA256SUMS")) + tuple(os.path.join(PINS, f) for f in
+          ("lr_opl_3e_g5.tested", "lr_opl_3f_hw.tested", "lr_opl_3e_hw.tested", "lr_opl_g5.tested", "lr_opl_hw.tested")):
     if not os.path.exists(p):
         broken("%s is missing" % p)
 for f in ("opl.c", "opl_core.c", "opl_core.h", "games.c", "main.c", "ps2cap.c"):
@@ -114,14 +116,17 @@ check("main.c: start_opl() asks ps2_ready() (the PS2 setup) and shows ps2cap's m
       so is not None and "ps2_ready(why, sizeof why)" in so and re.search(r"r == PS2CAP_NOT_SENT\)\s*\{\s*ui_say\(PS2CAP_MSG\);", so) is not None,
       "not so")
 
-pins = {k: open(os.path.join(PINS, "lr_opl_%s.tested" % k)).read().strip() for k in ("3e_g5", "3e_hw", "g5", "hw")}
+pins = {k: open(os.path.join(PINS, "lr_opl_%s.tested" % k)).read().strip() for k in ("3e_g5", "3f_hw", "3e_hw", "g5", "hw")}
 oc = rd(os.path.join(SRC, "opl_core.c"))
 oh = rd(os.path.join(SRC, "opl_core.h"))
 sums = {ln.split(None, 1)[1].strip().lstrip("*"): ln.split()[0] for ln in open(os.path.join(SHIP, "SHA256SUMS")) if ln.strip()}
+sums_a01 = {ln.split(None, 1)[1].strip().lstrip("*"): ln.split()[0] for ln in open(os.path.join(SHIP_A01, "SHA256SUMS")) if ln.strip()}
 sha = {p: hashlib.sha256(open(p, "rb").read()).hexdigest() for p in (GX, HW, ISO)}
-check("pins: opl_core.c holds lr/out/lr_opl_3e_g5.tested and lr_opl_3e_hw.tested, and they are the ship set's files",
-      '"%s"' % pins["3e_g5"] in oc and '"%s"' % pins["3e_hw"] in oc and sha[GX] == pins["3e_g5"] == sums.get("lr_opl_3e_g5.bin")
-      and sha[HW] == pins["3e_hw"] == sums.get("lr_opl_3e_hw.bin"), "a pin differs")
+check("pins: opl_core.c holds lr/out/lr_opl_3e_g5.tested and lr_opl_3f_hw.tested, and they are the ship sets' files",
+      '"%s"' % pins["3e_g5"] in oc and '"%s"' % pins["3f_hw"] in oc and sha[GX] == pins["3e_g5"] == sums.get("lr_opl_3e_g5.bin")
+      and sha[HW] == pins["3f_hw"] == sums_a01.get("lr_opl_3f_hw.bin"), "a pin differs")
+check("pins: never the superseded 0.86 CECHA / CECHB helper (lr_opl_3e_hw.tested: no games, no Bluetooth on the A01)",
+      pins["3e_hw"] not in oc and pins["3e_hw"] not in oh and pins["3e_hw"] != pins["3f_hw"], "the opl3e A01 pin")
 check("pins: never the superseded opl3c pair (lr_opl_g5.tested, lr_opl_hw.tested)",
       pins["g5"] not in oc and pins["hw"] not in oc and pins["g5"] not in oh and pins["hw"] not in oh and pins["g5"] != pins["3e_g5"], "an opl3c pin")
 mi = re.search(r'#define OPL_ISO_SHA\s+"([0-9a-f]{64})"', oh)
@@ -137,8 +142,18 @@ check("carrier: its marker at 0x7800 is PRISMLR1 mode=opl (games.c has_marker le
       mark.startswith(b"PRISMLR1\nmode=opl\n") and b"lun=" not in mark, "not that marker")
 bt = rd(bs) if os.path.exists(bs) else ""
 check("build_app.sh: packages both OPL helpers and the carrier from the ship set, pinned, and refuses the opl3c pair",
-      "lr_opl_3e_$T.tested" in bt and 'lr_opl_$T.tested' in bt and "superseded opl3c" in bt and "61cdc7d2" in bt
+      "lr_opl_${V}_$T.tested" in bt and 'lr_opl_$T.tested' in bt and 'lr_opl_3e_$T.tested' in bt and 'echo "lr_opl_${V}_$T: that is a superseded build: refused"' in bt
+      and '"g5:gx:3e:$OPL_SHIP" "hw:hw:3f:$OPL_SHIP_A01"' in bt and "release_087_a01" in bt and "61cdc7d2" in bt
       and '"$B/pkg/USRDIR/setup/opl.iso"' in bt and '"$B/pkg/USRDIR/setup/prism_opl_$D.bin"' in bt, "not so")
+# 0.86.1: the A01 card-game helper is lr_hw5c (the BT wait), pinned by its .tested, and 0.86's lr_hw5a (04150d18) refused
+_a01 = PINS	# lr/out, also when --src runs a copy
+_want = rd(os.path.join(_a01, "lr_hw5c.tested")).strip() if os.path.exists(os.path.join(_a01, "lr_hw5c.tested")) else ""
+check("build_app.sh: the A01 card helper is lr_hw5c, pinned by lr_hw5c.tested (9643af40), 0.86's lr_hw5a refused",
+      'cp "$HERE/../out/lr_hw5c.bin" "$B/pkg/USRDIR/setup/prism_stage2_a01.bin"' in bt and 'cat "$HERE/../out/lr_hw5c.tested"' in bt
+      and '[ "$HAVE_A" = "04150d1834ba4352ad6141812f22790c2d4f6a1ac56f6bdd0a017ac6a7bab0f3" ]' in bt and "lr_hw5a.bin" not in bt
+      and _want == "9643af4070d9227cb4ab13a8caccb65ba59331642d96d2c8f37490f59ae8a9b5"
+      and os.path.exists(os.path.join(_a01, "lr_hw5c.bin"))
+      and hashlib.sha256(open(os.path.join(_a01, "lr_hw5c.bin"), "rb").read()).hexdigest() == _want, "not so")
 
 # ---------------------------------------------------------------- 2. the stand-in console
 H = os.path.join(W, "opl_test")

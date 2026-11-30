@@ -111,9 +111,19 @@ MUTANTS = [
     ("ps2cap.c: the OPL send writes 'P'", "src/ps2cap.c",
      [("\t(void)sysFsUnlink(PS2CAP_TURNOFF);\t/* why: ps2cap_send() */", "\t(void)sysFsUnlink(PS2CAP_TURNOFF);\n\tfile_put(0, 'P');")]),
     # build_app.sh
-    ("build_app.sh: the opl3c pair not refused", "build_app.sh",
-     [('    if [ "$WANT_O" = "$OLD_O" ] || [ "$HAVE_O" = "$OLD_O" ]; then echo "lr_opl_3e_$T: that is the superseded opl3c build: refused"; exit 1; fi\n', "")]),
+    ("build_app.sh: the superseded builds not refused", "build_app.sh",
+     [('        if [ "$WANT_O" = "$X" ] || [ "$HAVE_O" = "$X" ]; then echo "lr_opl_${V}_$T: that is a superseded build: refused"; exit 1; fi\n', "")]),
+    # 0.86.1: the A01 helper
+    ("build_app.sh: the A01 helper from release_086 (the 0.86 opl3e)", "build_app.sh",
+     [('"hw:hw:3f:$OPL_SHIP_A01"', '"hw:hw:3e:$OPL_SHIP"')]),
+    ("opl_core.c: the A01 pin back to the 0.86 opl3e", "src/opl_core.c",
+     [('"6280d1516c291da8b85bdcde24c899e22951167d1a5661cf354158ec99c6f254"', '"f27a496c9fd6cc87e5ee49f701b82cecb96dc2934f8b5dce96a9c3fee792ab13"')]),
     ("build_app.sh: the carrier not packaged", "build_app.sh", [('cp "$OPL_SHIP/Prism OPL.iso" "$B/pkg/USRDIR/setup/opl.iso"', "true")]),
+    # 0.86.1: the A01 card-game helper
+    ("build_app.sh: the A01 card helper back to 0.86's lr_hw5a", "build_app.sh",
+     [('cp "$HERE/../out/lr_hw5c.bin" "$B/pkg/USRDIR/setup/prism_stage2_a01.bin"', 'cp "$HERE/../out/lr_hw5a.bin" "$B/pkg/USRDIR/setup/prism_stage2_a01.bin"')]),
+    ("build_app.sh: 0.86's lr_hw5a not refused", "build_app.sh",
+     [('if [ "$HAVE_A" = "04150d1834ba4352ad6141812f22790c2d4f6a1ac56f6bdd0a017ac6a7bab0f3" ]; then echo "lr_hw5c.bin is 0.86\'s lr_hw5a: a superseded build: refused"; exit 1; fi\n', "")]),
 ]
 
 

@@ -49,8 +49,20 @@ for e in os.listdir(repo):
     shutil.rmtree(p) if os.path.isdir(p) else os.remove(p)
 
 count = 0
+# 0.86.1 (2026-11-29): a release whose sources are not all the live folders' (another session or agent is mid-edit there).
+#   APP_SRC_FROM=<dir> APP_SRC_FILES=a.c,b.h   those app/src files from <dir> (the release build's own copy)
+#   PRISM_TREE_FROM=<dir under lr>             tree/ps2emu_stage2/prism from that frozen copy (the OPL owner's tree_prism)
+# Both are copied BEFORE the name / path scrub and every refusal below, like any other file.
+APP_SRC_FROM = os.environ.get("APP_SRC_FROM", "")
+APP_SRC_FILES = [f for f in os.environ.get("APP_SRC_FILES", "").split(",") if f]
+PRISM_TREE_FROM = os.environ.get("PRISM_TREE_FROM", "")
 # the app
 count += copy_tree("app/src")
+for _f in APP_SRC_FILES:
+    if not APP_SRC_FROM or not os.path.isfile(os.path.join(APP_SRC_FROM, _f)):
+        sys.exit("APP_SRC_FILES names %s, which is not in APP_SRC_FROM (%s)" % (_f, APP_SRC_FROM))
+    shutil.copyfile(os.path.join(APP_SRC_FROM, _f), os.path.join(repo, "app", "src", _f))
+    print("app/src/%s from %s" % (_f, APP_SRC_FROM))
 # 2026-11-29: the PS2 start block template was the owner's console's own capture, private fields and all, and it was
 # published from 0.51 to 0.85 (its C array got past the text checks below). The published copy has them zeroed, and the
 # refusal below looks for every capture's private bytes in every file.
@@ -92,8 +104,24 @@ for f in ("app/build_app.sh", "app/README.md", "app/setup/carrier.iso", "app/set
 # the tested binary belong here too (GPL-3.0)
 for d in ("tree/debug", "tree/lv1", "tree/lv2", "tree/ps2emu", "tree/ps2emu_stage2/common", "tree/ps2emu_stage2/gxemu",
           "tree/ps2emu_stage2/hwemu", "tree/ps2emu_stage2/prism"):
+    if d == "tree/ps2emu_stage2/prism" and PRISM_TREE_FROM:
+        _src = os.path.join(lr, PRISM_TREE_FROM)
+        if not os.path.isdir(_src):
+            sys.exit("PRISM_TREE_FROM %s is not a folder" % _src)
+        count += copy_tree(d)	# the live folder first, then every frozen file over it (a frozen copy may hold changed files only)
+        _extra = sorted(set(f for f in os.listdir(os.path.join(repo, d)) if want_source(f)) - set(os.listdir(_src)))
+        if _extra:
+            print("%s: in the live folder but not in the frozen copy (check they are not new work): %s" % (d, ", ".join(_extra)))
+        for _f in sorted(os.listdir(_src)):
+            if os.path.isfile(os.path.join(_src, _f)) and want_source(_f):
+                os.makedirs(os.path.join(repo, d), exist_ok=True)
+                shutil.copyfile(os.path.join(_src, _f), os.path.join(repo, d, _f))
+                count += 1
+        print("%s from the frozen copy %s" % (d, PRISM_TREE_FROM))
+        continue
     count += copy_tree(d)
-for f in ("build.sh", "port_tree.sh", "apply_prism.py", "out/lr_g5.bin", "out/lr_g5.tested", "out/lr_hw5a.bin", "out/lr_hw5a.tested"):
+# 0.86.1: and build_hw.sh, the CECHA / CECHB helper's build (out/lr_hw5c.bin): missing from 0.82 to 0.86
+for f in ("build.sh", "build_hw.sh", "port_tree.sh", "apply_prism.py", "out/lr_g5.bin", "out/lr_g5.tested", "out/lr_hw5c.bin", "out/lr_hw5c.tested"):
     copy_file(f)
     count += 1
 # 0.86: OPL for Prism (lr/opl, AFL-3.0: OPL's licence; the helper in tree/ stays GPL-3.0, shipped side by side). ONLY

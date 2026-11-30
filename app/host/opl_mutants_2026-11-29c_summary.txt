@@ -1,0 +1,8 @@
+EXIT 1
+      FAIL helper: CECHA / CECHB (family 1) = hwemu: ps2hwemu_stage2.bin -> its own helper, trigger prism_a01.cfg, the hwemu ship-set sha: another choice
+67 KILLED   build_app.sh: the carrier not packaged (1 FAIL line(s))
+      FAIL build_app.sh: packages both OPL helpers and the carrier from the ship set, pinned, and refuses the opl3c pair: not so
+planted 67: killed 66, survived 1, broken 0
+151:46 SURVIVED start: webMAN's reply read into the old 200-byte buffer
+
+[exited with code 0]

@@ -3,16 +3,19 @@
 #include <string.h>
 #include "opl_core.h"
 
-/* lr/opl/carrier/out/release_086 (SHIPSET_086.md section 1). The gxemu file served OPL's menu and GTA SA on the E01
- * (11-28); the hwemu file has passed the PC suite only and never run on a console (OPL-G5). build_app.sh refuses a
- * package whose helpers are not these, or whose pins (lr/out/lr_opl_3e_g5.tested, lr_opl_3e_hw.tested) say otherwise. */
+/* gxemu: lr/opl/carrier/out/release_086 (SHIPSET_086.md section 1), served OPL's menu and GTA SA on the E01 (11-28,
+ * 11-29). hwemu: 0.86.1, opl3f from release_087_a01 (SHIPSET_087_A01.md): the CECHA01 tester's 0.86 log (11-29) showed
+ * the A01 emulator reading 16 sectors from the one asked for (16 commands, the card's MBR served from window 15: no
+ * games) and our SET_ADDRESS reaching its Bluetooth (no pads). Its HDD copy keeps the 0.86 file name: opl_files()
+ * replaces any file there that is not this build. build_app.sh refuses a package whose helpers are not these, or whose
+ * pins (lr/out/lr_opl_3e_g5.tested, lr_opl_3f_hw.tested) say otherwise, and refuses the superseded opl3c and opl3e-A01. */
 static const opl_helper_t helpers[2] = {
 	{ OPL_GX, "/dev_hdd0/game/PRSM00001/USRDIR/setup/prism_opl_gx.bin", "/dev_hdd0/tmp/prism_opl3e_gx.bin",
 	  "/dev_flash/ps2emu/ps2gxemu_stage2.bin", "/dev_hdd0/tmp/prism_lr.cfg",
 	  "5ecf33baf7fbe8737a1760fdf21196a3d126aee82140d8995a0414c97f416960" },
 	{ OPL_HW, "/dev_hdd0/game/PRSM00001/USRDIR/setup/prism_opl_hw.bin", "/dev_hdd0/tmp/prism_opl3e_hw.bin",
 	  "/dev_flash/ps2emu/ps2hwemu_stage2.bin", "/dev_hdd0/tmp/prism_a01.cfg",
-	  "f27a496c9fd6cc87e5ee49f701b82cecb96dc2934f8b5dce96a9c3fee792ab13" },
+	  "6280d1516c291da8b85bdcde24c899e22951167d1a5661cf354158ec99c6f254" },
 };
 
 int opl_emu_for(int family, int ps2_ok)

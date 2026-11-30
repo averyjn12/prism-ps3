@@ -25,6 +25,10 @@
  * places in the emulator itself on every start, lr_probe.c, so other firmwares are let through) */
 #define EMU_SHA		(chk.a01 ? "1d299edf52685772b8c6d7d6f878bd94d86c6a71824041f1224ee82faf815b8d" : \
 			 "c0ec64b97590d3075e7a9a58265919c21ded72e7b7cf861278096defa76e8af9")
+/* 0.86.1 (Bananafuzzbuddy, 11-29: Settings "still says untested on A01 but it's tested"): the CECHA01 tester's 4.93 CEX ps2_emu.self
+ * (re_notes/a01_first_log_2026-11-27.md: neither the stock file above nor Kozarovv's), the one the A01 helper has run
+ * on since 0.81, with his memory cards and network since 0.86. A sha256 match is the same file, whatever its size. */
+#define EMU_SHA_A01_RUN	"040e9d56f0872ee5e26f3af370ca1db4f014e0b744ceeccb225babc8c6b8b166"
 #define FLASH_STAGE2	(chk.a01 ? "/dev_flash/ps2emu/ps2hwemu_stage2.bin" : "/dev_flash/ps2emu/ps2gxemu_stage2.bin")
 #define VERSION_TXT	"/dev_flash/vsh/etc/version.txt"
 #define CHECK_LOG	"/dev_hdd0/tmp/prism_check.log"
@@ -91,7 +95,7 @@ static int emu_check(char *hex)
 	sysFsClose(fd);
 	sha256_end(&h, d);
 	sha256_hex(d, hex);
-	return (st.st_size == EMU_SIZE && !strcmp(hex, EMU_SHA)) ? 1 : 0;
+	return ((st.st_size == EMU_SIZE && !strcmp(hex, EMU_SHA)) || (chk.a01 && !strcmp(hex, EMU_SHA_A01_RUN))) ? 1 : 0;
 }
 
 static void read_fw(void)
@@ -272,7 +276,7 @@ void check_console(void)
 	 * the player is told. The worst case is a PS2 game that does not start; nothing is in flash. */
 	else if (chk.cobra_bcd < 0x0830 || chk.cobra_bcd > 0x0850)
 		snprintf(chk.why, sizeof chk.why, "Cobra %x.%x is running; PS2 from the card needs Cobra 8.3, 8.4 or 8.5", chk.cobra_bcd >> 8, (chk.cobra_bcd >> 4) & 15);
-	/* v0.54: CECHA / CECHB are let through (the A01 helper, setup.c / launch.c), marked untested below */
+	/* v0.54: CECHA / CECHB are let through (the A01 helper, setup.c / launch.c); untested below only as a CECHC / CECHE is (0.86.1) */
 	else if (model_family(chk.model) == 3)
 		snprintf(chk.why, sizeof chk.why, "this console (%s) has no PS2 hardware", model_text(chk.model));
 	/* model unknown (family 0): not a refusal. On a console whose PS2 emulator is not ps2_gxemu,
@@ -289,12 +293,9 @@ void check_console(void)
 		snprintf(chk.why, sizeof chk.why, "webMAN MOD did not answer (it mounts the games)");
 	else
 		chk.ps2_ok = 1;
-	if (chk.ps2_ok && chk.a01)
-	{
-		chk.untested = 1;
-		snprintf(chk.note, sizeof chk.note, "CECHA/CECHB support is new and has not run on a real CECHA yet. If the Prism launcher starts instead of your game, the card could not be used.");
-	}
-	else if (chk.ps2_ok && (chk.cobra_bcd != 0x0850 || chk.fw_num != 493 || chk.emu != 1))
+	/* 0.86.1: a CECHA / CECHB is no longer untested as such (v0.54-0.86 marked every one: the A01 helper has run on a
+	 * real CECHA01 since 0.81). It is judged like a CECHC / CECHE: untested off 4.93 / Cobra 8.5 / a known emulator. */
+	if (chk.ps2_ok && (chk.cobra_bcd != 0x0850 || chk.fw_num != 493 || chk.emu != 1))
 	{
 		chk.untested = 1;
 		snprintf(chk.note, sizeof chk.note, "Not tested on firmware %s with Cobra %x.%x: a PS2 game may not start. If the screen stays black, hold the power button.",
