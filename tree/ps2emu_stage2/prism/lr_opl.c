@@ -40,6 +40,10 @@ static struct
 {
 	u8 valid, opl, keep;
 	int lun;
+#if defined(LR_GSM_LOG)
+	u8 gsm_log, gsm_move, gsm_field, gsm_prog, gsm_wide;
+	int gsm_dx, gsm_dy;
+#endif
 } cfg;
 
 static int carrier_fd = -1;
@@ -47,6 +51,14 @@ static u8 opl_on, card_ready;
 static int card_r = LR_E_STATE;
 static u32 cur_k;
 static u32 saved_blocks;
+
+/* G12 (11-30, every card at once): each LUN's medium as first found (0 = none), its state while it is not the current
+ * one, and its own window (v3 layout). The current LUN's live state is card_ready / card_r; the default LUN (the
+ * trigger's lun if ready, else the first ready) serves the old layout. v3: the layout the last command sector chose. */
+static u32 lun_blk[LR_OPL_LUNS], lun_k[LR_OPL_LUNS];
+static int lun_st[LR_OPL_LUNS];
+static int dlun = -1, cur_lun = -1;
+static u8 v3;
 
 static struct
 {
@@ -91,6 +103,24 @@ static int starts(const char *s, const char *key)
 	return 1;
 }
 
+#if defined(LR_GSM_LOG)
+static int num(char **pp)
+{
+	char *p = *pp;
+	int s = 1, v = 0;
+
+	if (*p == '-')
+	{
+		s = -1;
+		p++;
+	}
+	while (*p >= '0' && *p <= '9')
+		v = v * 10 + (*p++ - '0');
+	*pp = p;
+	return s * v;
+}
+#endif
+
 static int cfg_read(int fd, u64 off, u64 size)
 {
 	char buf[CFG_SZ + 1];
@@ -115,6 +145,27 @@ static int cfg_read(int fd, u64 off, u64 size)
 			cfg.lun = p[4] - '0';
 		else if (starts(p, "keep=1"))
 			cfg.keep = 1;
+#if defined(LR_GSM_LOG)
+		else if (starts(p, "gsmlog=1"))
+			cfg.gsm_log = 1;
+		else if (starts(p, "gsmfield=1"))
+			cfg.gsm_field = 1;
+		else if (starts(p, "gsmp=1"))
+			cfg.gsm_prog = 1;
+		else if (starts(p, "gsmwide=1"))
+			cfg.gsm_wide = 1;
+		else if (starts(p, "gsm="))
+		{
+			/* G10 probe: gsm=<dx>,<dy> (signed): added to DISPLAY1/2's DX / DY (lr_gsm.c) */
+			char *q = p + 4;
+
+			cfg.gsm_dx = num(&q);
+			if (*q == ',')
+				q++;
+			cfg.gsm_dy = num(&q);
+			cfg.gsm_move = 1;
+		}
+#endif
 	}
 	return 1;
 }
@@ -126,6 +177,10 @@ static void cfg_load(void)
 
 	cfg.valid = cfg.opl = cfg.keep = 0;
 	cfg.lun = -1;
+#if defined(LR_GSM_LOG)
+	cfg.gsm_log = cfg.gsm_move = cfg.gsm_field = cfg.gsm_prog = cfg.gsm_wide = 0;
+	cfg.gsm_dx = cfg.gsm_dy = 0;
+#endif
 	if (fd >= 0)
 	{
 		cfg.valid = (u8)cfg_read(fd, 0, lr_file_size(fd));
@@ -169,7 +224,44 @@ static int bring_up(int first)
 	r = lr_usb_enumerate();
 	if (r)
 		return r;
-	return lr_msc_select(first ? cfg.lun : lr_lun, first ? LR_MSC_WAIT_FIRST : LR_MSC_WAIT_AGAIN);
+
+	/* G12: every LUN. Recovery takes the current LUN's medium again (card_recover compares its size); the first
+	 * bring-up records them all and makes the default one current. */
+	{
+		u32 blk[LR_OPL_LUNS];
+		int l;
+
+		memset(blk, 0, sizeof(blk));
+		r = lr_msc_scan(blk, (int)LR_OPL_LUNS, first ? LR_MSC_WAIT_FIRST : LR_MSC_WAIT_AGAIN);
+		if (r < 0)
+			return r;
+		if (!first)
+		{
+			if (cur_lun < 0 || !blk[cur_lun])
+				return LR_E_NOMEDIUM;
+			lr_lun = cur_lun;
+			lr_blk_count = blk[cur_lun];
+			return 0;
+		}
+		memcpy(lun_blk, blk, sizeof(blk));
+		memset(lun_k, 0, sizeof(lun_k));
+		dlun = -1;
+		for (l = (int)LR_OPL_LUNS - 1; l >= 0; l--)
+		{
+			lun_st[l] = lun_blk[l] ? 0 : LR_E_NOMEDIUM;
+			if (lun_blk[l])
+				dlun = l;
+		}
+		if (cfg.lun >= 0 && cfg.lun < (int)LR_OPL_LUNS && lun_blk[cfg.lun])
+			dlun = cfg.lun;
+		lr_log("opl: cards: lun 0 %u, lun 1 %u, lun 2 %u blocks; default lun %d\n", lun_blk[0], lun_blk[1], lun_blk[2], dlun);
+		cur_lun = dlun;
+		if (dlun < 0)
+			return LR_E_NOMEDIUM;
+		lr_lun = dlun;
+		lr_blk_count = lun_blk[dlun];
+		return 0;
+	}
 }
 
 void lr_carrier(int fd)
@@ -217,6 +309,16 @@ void lr_card_init(void)
 		return;
 
 	opl_on = 1;
+#if defined(LR_GSM)
+	/* G10f: hooks in at entry for every OPL start; inactive until the game's settings come (LR_OPL_G) */
+	if (lr_gsm_install() == 0)
+	{
+#if defined(LR_GSM_LOG)
+		if (cfg.gsm_log || cfg.gsm_move || cfg.gsm_field || cfg.gsm_prog)
+			lr_gsm_bench(cfg.gsm_dx, cfg.gsm_dy, cfg.gsm_move, cfg.gsm_field, cfg.gsm_prog, cfg.gsm_wide);
+#endif
+	}
+#endif
 #if defined(PS2HWEMU)
 	if (lr_emu_usb_started() && lr_hc_attach() == 0 && !lr_hc_emu_bt_up())
 	{
@@ -367,6 +469,22 @@ static void header(u8 *p)
 	put32(p + 204, sp.st_failed);
 	put32(p + 208, (u32)(sp.st_wait * 1000 / LR_TB_PER_MS));
 	put32(p + 212, sp.st_dropped);
+	if (v3 && cur_lun >= 0)
+		put32(p + 44, lun_k[cur_lun]);
+	put32(p + 216, (u32)cur_lun);
+	put32(p + 220, LR_OPL_N3);
+	put32(p + 224, LR_OPL_LC);
+	put32(p + 228, LR_OPL_K3);
+	put32(p + 232, LR_OPL_LUNS);
+	put32(p + 236, (u32)dlun);
+	put32(p + 240, v3);
+	for (i = 0; i < (int)LR_OPL_LUNS; i++)
+	{
+		int s = (i == cur_lun) ? (card_ready ? 0 : card_r) : lun_st[i];	/* the current LUN's state is live */
+
+		put32(p + 256 + 16 * i, (u32)(lun_blk[i] ? s : LR_E_NOMEDIUM));
+		put32(p + 260 + 16 * i, lun_blk[i]);
+	}
 	sp_clear = 1;	/* the step ends with the call that carries this header */
 }
 
@@ -699,6 +817,27 @@ static void set_tune(u32 x)
 	c_ok = 0;
 }
 
+/* G12: the card reads now go to LUN l. The bus is freed first (the prefetch taken, an open stream drained), the cache
+ * line dropped; the LUN left keeps its state (dead stays dead), the new one's comes from the table. */
+static void __attribute__((noinline)) lun_set(int l)
+{
+	if (l == cur_lun || l < 0 || l >= (int)LR_OPL_LUNS)
+		return;
+	pf_finish();
+	if (s_open || s_pend)
+		s_close();
+	if (cur_lun >= 0)
+		lun_st[cur_lun] = card_ready ? 0 : (card_r ? card_r : LR_E_STATE);
+	cur_lun = l;
+	c_ok = 0;
+	last_end = ~0ULL;
+	lr_lun = l;
+	lr_blk_count = lun_blk[l];
+	saved_blocks = lun_blk[l];
+	card_ready = (u8)(lun_blk[l] && !lun_st[l]);
+	card_r = card_ready ? 0 : (lun_st[l] ? lun_st[l] : LR_E_NOMEDIUM);
+}
+
 /* n bytes of the card buffer from at to dst. With the fused copy on, the buffer holds the bytes as the
  * bridge put them (each 32-bit word reversed when lr_swap): undo that here, 8 bytes a load from the
  * uncached DMA memory when everything is 8-aligned, else a byte at a time. */
@@ -862,6 +1001,13 @@ static int card_read(u64 coff, u8 *buf, u32 len)
 }
 
 /* Replaces ufs_read(iso_fd, ...) in Cobra's common.c, as lr_card.c's does. */
+/* the header a command sector answers with. Not on the stack: lr_iso_read runs on the emulator's thread, whose stack
+ * size is not ours to know. One buffer for every command range (G10f: the 64 KB image is tight). Builds without
+ * LR_GSM keep it inside the command branch, as before, so the A01 helper stays byte-identical. */
+#if defined(LR_GSM)
+static u8 one[2048];
+#endif
+
 int lr_iso_read(int fd, u64 off, void *buf, u64 len)
 {
 	u8 *b = (u8 *)buf;
@@ -896,22 +1042,31 @@ int lr_iso_read(int fd, u64 off, void *buf, u64 len)
 			if ((u32)got < take)
 				memset(b + got, 0, take - (u32)got);	/* past the carrier's end: zeroes, never stale bytes */
 		}
-		else if (sec < (u64)LR_OPL_W + LR_OPL_N)
+		else if (sec < (u64)LR_OPL_W + (v3 ? (u64)LR_OPL_LUNS * LR_OPL_N3 : LR_OPL_N))
 		{
-			end = ((u64)LR_OPL_W + LR_OPL_N) * 2048;
+			/* the window: old layout, the default LUN's window cur_k; v3 (G12), LUN l's own window lun_k[l] */
+			u32 l = v3 ? (u32)((sec - LR_OPL_W) / LR_OPL_N3) : 0;
+			u64 wn = v3 ? LR_OPL_N3 : LR_OPL_N, base = (u64)LR_OPL_W + l * wn;
+
+			end = (base + wn) * 2048;
 			take = (u32)((end - off < left) ? end - off : left);
 			st.reads++;
 			st.bytes += take;
+			if (v3)
+				lun_set((int)l);
 			if (synth)
 				memset(b, 0, take);	/* G1T: the emulator's own floor, no card */
 			else
-				card_read((u64)cur_k * LR_OPL_N * 2048 + (off - (u64)LR_OPL_W * 2048), b, take);
+				card_read((u64)(v3 ? lun_k[l] : cur_k) * wn * 2048 + (off - base * 2048), b, take);
 		}
-		else if ((sec >= LR_OPL_C && sec < (u64)LR_OPL_C + LR_OPL_K) || (sec >= LR_OPL_T && sec < (u64)LR_OPL_T + LR_OPL_TN))
+		else if ((sec >= LR_OPL_C && sec < (u64)LR_OPL_C + LR_OPL_K) || (sec >= LR_OPL_T && sec < (u64)LR_OPL_T + LR_OPL_TN) ||
+			(sec >= LR_OPL_LC && sec < (u64)LR_OPL_LC + LR_OPL_LUNS * LR_OPL_K3))
 		{
 			/* one command sector: select window k (or set tuning x), answer the header. Not on
 			 * the stack: this runs on the emulator's thread, whose stack size is not ours to know. */
+#if !defined(LR_GSM)
 			static u8 one[2048];
+#endif
 			u32 at = (u32)(off & 2047);
 
 			take = 2048 - at;
@@ -923,18 +1078,53 @@ int lr_iso_read(int fd, u64 off, void *buf, u64 len)
 			 * emulator later serves from its block never claims a window or tuning the helper is not on. */
 			if (sec == sec0)
 			{
-				if (sec >= LR_OPL_T)
+				if (sec >= LR_OPL_LC)
+				{
+					/* G12: window k of LUN l, the v3 layout from now on */
+					u32 l = (u32)((sec - LR_OPL_LC) / LR_OPL_K3);
+
+					v3 = 1;
+					lun_k[l] = (u32)((sec - LR_OPL_LC) % LR_OPL_K3);
+					lun_set((int)l);
+				}
+				else if (sec >= LR_OPL_T)
 					set_tune((u32)(sec - LR_OPL_T));
 				else
+				{
+					/* the old layout: the default LUN's window k */
+					v3 = 0;
 					cur_k = (u32)(sec - LR_OPL_C);
+					lun_set(dlun);
+				}
 				st.cmds++;
 				if (st.cmds <= 8)
-					lr_log("opl: command sector %u (read of %u): window %u tuning %u\n", (u32)sec, (u32)(len / 2048),
-						cur_k, tune);
+					lr_log("opl: command sector %u (read of %u): lun %d window %u tuning %u layout %u\n", (u32)sec,
+						(u32)(len / 2048), cur_lun, v3 ? lun_k[cur_lun] : cur_k, tune, v3);
 			}
 			header(one);
 			memcpy(b, one + at, take);
 		}
+#if defined(LR_GSM)
+		else if (sec >= LR_OPL_G && sec < (u64)LR_OPL_G + 2u * LR_OPL_GN)
+		{
+			/* G10f: a game's GSM / Screen settings (G + code) or offsets (GO + code), sent by OPL for Prism at launch.
+			 * Only the asked sector acts (opl3f); the answer is the header, as for a command sector. */
+			u32 at = (u32)(off & 2047), code = (u32)(sec - LR_OPL_G);
+
+			take = 2048 - at;
+			if (take > left)
+				take = (u32)left;
+			if (sec == sec0)
+			{
+				if (code < LR_OPL_GN)
+					lr_gsm_game(code);
+				else
+					lr_gsm_offsets((int)((code - LR_OPL_GN) & 0xff) - 128, (int)(((code - LR_OPL_GN) >> 8) & 0xff) - 128);
+			}
+			header(one);
+			memcpy(b, one + at, take);
+		}
+#endif
 		else
 		{
 			end = (sec + 1) * 2048;
@@ -945,7 +1135,8 @@ int lr_iso_read(int fd, u64 off, void *buf, u64 len)
 		if (sec < LR_OPL_W)
 			tr_carrier++;
 		else
-			trace(sec < (u64)LR_OPL_W + LR_OPL_N ? 1 : (sec >= LR_OPL_C && sec < (u64)LR_OPL_C + LR_OPL_K) ? 2 :
+			trace(sec < (u64)LR_OPL_W + (v3 ? (u64)LR_OPL_LUNS * LR_OPL_N3 : LR_OPL_N) ? 1 :
+				((sec >= LR_OPL_C && sec < (u64)LR_OPL_C + LR_OPL_K) || sec >= LR_OPL_LC) ? 2 :
 				(sec >= LR_OPL_T && sec < (u64)LR_OPL_T + LR_OPL_TN) ? 3 : 4, sec, take, b);
 #endif
 		b += take;
@@ -998,6 +1189,9 @@ void lr_card_stats(const char *tag)
 		return;
 	lr_log("opl: %s reads %u cmds %u bytes %lx errs %u recov %u max %u us total %u ms window %u ready %d\n", tag, st.reads,
 		st.cmds, (unsigned long)st.bytes, st.errs, st.recov, st.max_us, (u32)(st.tb / LR_TB_PER_MS), cur_k, card_ready);
+#if defined(LR_GSM_LOG)
+	lr_gsm_dump(tag);
+#endif
 }
 
 void lr_card_tick(void)
@@ -1008,6 +1202,18 @@ void lr_card_tick(void)
 	if (!opl_on)
 		return;
 	now = lr_tb();
+#if defined(LR_GSM_LOG)
+	{
+		static u64 gnext;
+
+		if (now >= gnext)
+		{
+			gnext = now + 5000 * LR_TB_PER_MS;
+			lr_gsm_dump("t");
+			lr_log_flush();
+		}
+	}
+#endif
 	if (now < next)
 		return;
 	next = now + LR_STAT_MS * LR_TB_PER_MS;

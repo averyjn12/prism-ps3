@@ -73,6 +73,9 @@ static cat_ent *cat;
 static u32 n_cat;
 static node cat_dir;	/* the directory being listed */
 u8 lr_cat_more;		/* the directory holds more games than LR_CAT_MAX */
+#ifdef LR_APP
+static u8 cat_opl;	/* lr_fs_list_opl is listing: OPL for Prism's file rule, not the games' */
+#endif
 
 static u32 le16(const u8 *p)
 {
@@ -400,6 +403,21 @@ static void cat_add(const u16 *w, int n, const node *nd)
 
 	if (nd->dir || !nd->size || n < 5 || w[0] == '.')
 		return;
+#ifdef LR_APP
+	if (cat_opl)
+	{
+		/* lr_fs_list_opl: a WHOLE file ending .iso, .zso or .bin, as the fork's isValidIsoName (OPL lists no split part:
+		 * "X.iso.0" ends ".o.0" there) */
+		if (w[n - 4] != '.')
+			return;
+		a = up(w[n - 3]);
+		b = up(w[n - 2]);
+		c = up(w[n - 1]);
+		if (!(a == 'I' && b == 'S' && c == 'O') && !(a == 'Z' && b == 'S' && c == 'O') && !(a == 'B' && b == 'I' && c == 'N'))
+			return;
+		goto take;
+	}
+#endif
 	if (n >= 7 && w[n - 2] == '.' && w[n - 1] == '0')
 	{
 		split = 1;
@@ -412,6 +430,9 @@ static void cat_add(const u16 *w, int n, const node *nd)
 	c = up(w[n - 1]);
 	if (!(a == 'I' && b == 'S' && c == 'O') && !(a == 'B' && b == 'I' && c == 'N'))
 		return;
+#ifdef LR_APP
+take:
+#endif
 	if (n_cat == LR_CAT_MAX)
 	{
 		lr_cat_more = 1;
@@ -1086,6 +1107,44 @@ int lr_fs_open_exfat(const char *path, u64 *size)
 	}
 	lr_log("fs: not on an exFAT part: %s\n", path);
 	return LR_E_NOFILE;
+}
+
+/* the Prism app only (0.87, G12: whether Prism shows its one "OPL" entry, app/src/games.c): the catalogue filled the way
+ * OPL for Prism's fork lists a card. The folders CD, DVD, PS2PRISM and PS2ISO at each volume's root, one level deep;
+ * whole files ending .iso / .zso / .bin, any case; no split parts. Spec: a session (lr/opl owner), 2026-12-01, from the
+ * fork's supportbase.c. The app judges each entry's content (app/src/opl_core.c opl_file_listed). lr_fs_cat_name /
+ * lr_fs_cat_open / lr_fs_cat_where work on it as on lr_fs_list's; the next lr_fs_list lists the games again. Returns
+ * how many, or an error when no volume has any of the four folders. Not compiled into any stage2. */
+int lr_fs_list_opl(void)
+{
+	static const char dirs[4][10] = { "/CD", "/DVD", "/PS2PRISM", "/PS2ISO" };
+	u32 v, d;
+	int found = 0;
+
+	n_cat = 0;
+	lr_cat_more = 0;
+	if (!cat)
+		cat = malloc(LR_CAT_MAX * sizeof(cat_ent));
+	if (!cat)
+		return LR_E_STATE;
+
+	cat_opl = 1;
+	for (v = 0; v < n_vol; v++)
+	{
+		for (d = 0; d < 4; d++)
+		{
+			node dn;
+
+			if (walk_on(v, dirs[d], &dn) || !dn.dir)
+				continue;
+			found = 1;
+			cat_dir = dn;
+			lookup(&dn, NULL, 0, &dn);
+		}
+	}
+	cat_opl = 0;
+
+	return found ? (int)n_cat : LR_E_NOFILE;
 }
 #endif
 

@@ -32,6 +32,10 @@ fi
 # OPL's Makefile does not see changed ee_core sources (its rule depends on the directory): rebuild it
 make -C ee_core clean >/dev/null 2>&1 || true
 rm -f obj/ee_core.c obj/ee_core.o 2>/dev/null || true
+# G12 (11-30): nor isofs (its rule also depends on the directory): patched in place, it kept the stock IRX, and the
+# stand-in's menu never listed a .bin. Rebuild it too.
+make -C modules/isofs clean >/dev/null 2>&1 || true
+rm -f obj/isofs.c obj/isofs.o obj/isofs.d 2>/dev/null || true
 make -j4 PRISM_BD_CFLAGS="${PRISM_BD_CFLAGS:-}" >build.log 2>&1 || true
 grep -E "error|Error|warning: impl|undefined reference" build.log | grep -v "OPNPS2LD.ELF\] Error\|all\] Error\|lzma-1d00-stub" | head -30 || true
 [ -f modules/prism_bd/prism_bd.irx ] || { echo "prism_bd.irx NOT BUILT"; tail -20 build.log; exit 1; }

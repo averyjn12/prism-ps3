@@ -49,6 +49,16 @@ ifeq ($(LR_OPL_TRACE),1)
 CFLAGS += -DLR_OPL_TRACE=1
 endif
 OBJS += ../prism/lr_hc.o ../prism/lr_usb.o ../prism/lr_opl.o
+# G10f (11-29): GSM / Screen settings on the E01 (prism/lr_gsm.c) in every gx OPL build; LR_GSM_LOG=1 adds the bench
+# record and trigger keys. (A shipped E01 helper with it waits for its console gate.) G12 (11-30): LR_GSM=0 leaves it
+# out (the E01 helper that ships before G10f's console run).
+ifneq ($(LR_GSM),0)
+CFLAGS += -DLR_GSM=1
+OBJS += ../prism/lr_gsm.o
+ifeq ($(LR_GSM_LOG),1)
+CFLAGS += -DLR_GSM_LOG=1
+endif
+endif
 else
 OBJS += ../prism/lr_hc.o ../prism/lr_usb.o ../prism/lr_fs.o ../prism/lr_card.o
 # 2026-11-29 (0.86 start-block capture, lr_main.c blk_try): the card-game helper had no room for it

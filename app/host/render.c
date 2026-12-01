@@ -145,6 +145,14 @@ static int showcase(void)
 	card_state = 0;
 	card_bad_slot = -1;
 	card_read_mask = 2;
+	if (getenv("PRISM_OPL_SHOT"))
+	{
+		/* 0.87: the ONE "OPL" entry as games.c / opl_add_entry make it, with SD + CompactFlash read: its line names them */
+		g = add(P_PS2, "OPL", "", 3899392ULL, 0);
+		g->kind = KIND_OPL, g->where = 2, g->slot = 1;
+		snprintf(g->path, sizeof g->path, "opl:lun=1");
+		card_read_mask = 2 | 4;
+	}
 	stub_console(1, SU_APP, 0);
 	chk.wm_req = 1;
 	chk.wm_autoplay = 0;

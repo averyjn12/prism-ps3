@@ -24,6 +24,7 @@
 #include "exfat_w.h"	/* v0.73 */
 #include "exfat_card.h"
 #include "version.h"
+#include "usbps2.h"	/* 0.87: PS2 games on a USB drive (DVD, CD; exFAT) */
 
 extern u32 exc_writes, exc_errs;	/* exfat_card.c */
 
@@ -317,16 +318,24 @@ static int plan(int plat, const game_t *g, char *why, int n)
 	}
 	if (plat == P_PS2 && g->where >= 3 && g->where <= 10)
 	{
-		/* v0.78: a PS2 image kept on a USB drive: /dev_usbNNN/PS2ISO/<one name>, with what came along with it */
+		/* v0.78: a PS2 image kept on a USB drive: /dev_usbNNN/PS2ISO/<one name>, with what came along with it.
+		 * 0.87: or in DVD or CD (OPL's folders); and on an exFAT volume, taken out by Prism's own writer (usbps2.h) */
 		char p[300];
 		const char *dot = strrchr(g->path, '.');
 		int k = dot ? (int)(dot - g->path) : (int)strlen(g->path);
 		static const char *const ext[] = { ".png", ".PNG", ".jpg", ".JPG" };
 
-		if (strlen(g->path) < 20 || strncmp(g->path, "/dev_usb00", 10) || strncmp(g->path + 11, "/PS2ISO/", 8) || strchr(g->path + 19, '/'))
+		if (!usbps2_path_ok(g->path))
 		{
 			snprintf(why, n, "Not a PS2 image Prism deletes (%s)", g->path);
 			return -6;
+		}
+		if (g->exfat)
+		{
+			del_exfat = 1;
+			n_del = 1;
+			del_bytes = g->size;
+			return 0;
 		}
 		add_file(g->path);
 		snprintf(p, sizeof p, "%s.CONFIG", g->path);
@@ -555,6 +564,11 @@ static int exfat_delete(int plat, const game_t *g, char *msg, int n)
 		*const subsp[] = { "PSPISO", "PSPISO" }, *const subs1[] = { "PSXISO", "PSXISO" };
 	/* v0.82: a PS3 ISO's one folder (tried twice: harmless); 1.00: a PSP ISO's, a PS1 image's */
 	const char *const *subs = plat == P_PS3 ? subs3 : plat == P_PSP ? subsp : plat == P_PS1 ? subs1 : subs2;
+	/* 0.87: a PS2 game on a USB drive's exFAT volume: its own folder (PS2ISO, DVD or CD) and its full name, both from
+	 * its path (g->name may be cut); one file, never parts (none are listed there) */
+	int usb = plat == P_PS2 && g->where >= 3 && g->where <= 10;
+	const char *usubs[2], *nm = g->name;
+	char udir[16];
 	u64 dev_was = card_dev;
 	exw_dev dv;
 	char why[200], part[130];
@@ -562,17 +576,30 @@ static int exfat_delete(int plat, const game_t *g, char *msg, int n)
 	int r = -1, d, k, parts = 0;
 
 	why[0] = 0;
+	if (usb)
+	{
+		if (usbps2_dir_of(g->path, udir, sizeof udir) || !(nm = usbps2_name_of(g->path)))
+		{
+			if (lg)
+				fclose(lg);
+			snprintf(msg, n, "Not deleted: not a PS2 image Prism deletes (%s).", g->path);
+			return -1;
+		}
+		usubs[0] = usubs[1] = udir;
+		subs = usubs;
+	}
 	/* exc_open opens card_dev: this game's slot, not the first card read. v0.82: a PS3 ISO may be on a USB drive's
-	 * exFAT volume too: its device as ps3sd.c reads it (games.c game_raw_dev) */
-	card_dev = plat == P_PS2 ? slot_storage(g->slot) : game_raw_dev(g);
+	 * exFAT volume too: its device as ps3sd.c reads it (games.c game_raw_dev); 0.87 a PS2 game too */
+	card_dev = plat == P_PS2 && !usb ? slot_storage(g->slot) : game_raw_dev(g);
 	if (exc_open(&dv, why, sizeof why) == 0)
 	{
 		for (d = 0; d < 2 && r == -1; d++)
-			r = exw_delete(&dv, subs[d], g->name, why, sizeof why);
+			r = exw_delete(&dv, subs[d], nm, why, sizeof why);
 		if (lg)
-			fprintf(lg, "=== delete from exFAT, app v%s: slot %s, %s: %d (%s), %u writes, %u errors\n", APP_VERSION, slot_name(g->slot), g->name, r, why,
+			fprintf(lg, "=== delete from exFAT, app v%s: %s %s, %s/%s: %d (%s), %u writes, %u errors\n", APP_VERSION,
+				usb ? "USB drive" : "slot", usb ? g->path : slot_name(g->slot), subs[0], nm, r, why,
 				(unsigned)exc_writes, (unsigned)exc_errs);
-		if (r == -1 && !strcmp(why, "no file with that name is there"))
+		if (!usb && r == -1 && !strcmp(why, "no file with that name is there"))
 		{
 			/* in parts */
 			for (d = 0; d < 2 && !parts; d++)
@@ -1132,8 +1159,9 @@ int game_files(int plat, const game_t *g, char (*out)[256], int max)
 	char why[160];
 	int i;
 
-	if ((plat == P_PS3 || plat == P_PSP || plat == P_PS1) && g->exfat)
-		return 0;	/* v0.82: a game on an exFAT volume is not copied from there yet */
+	if (g->exfat)
+		return 0;	/* v0.82: a game on an exFAT volume is not copied from there yet; 0.87: a PS2 game there is, by
+			 * rip.c's card copy (copy_card_ps2), never by its files: GameOS cannot open them */
 	if (plan(plat, g, why, sizeof why) || (plat == P_PS3 && g->kind == 3))
 		return 0;	/* PS1, PSP and PS3 .iso games: their files */
 	for (i = 0; i < n_del && i < max; i++)

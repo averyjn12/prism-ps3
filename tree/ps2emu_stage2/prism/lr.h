@@ -25,9 +25,13 @@ typedef int64_t  s64;
 #if defined(LR_OPL) && defined(LR_OPL_TRACE) && !defined(PS2HWEMU)
 #define LR_VERSION	"2026-11-28-opl3e-trace"	/* G2 diagnosis: every PS2 read recorded (lr_opl.c trace()) */
 #elif defined(LR_OPL) && defined(PS2HWEMU)
-#define LR_VERSION	"2026-11-29-opl3f-a01"	/* the OPL helper (lr_opl.c), lr/opl/DESIGN.md; opl3f: A01 read-ahead */
+#define LR_VERSION	"2026-11-30-opl4-a01"	/* the OPL helper (lr_opl.c), lr/opl/DESIGN.md; opl3f: A01 read-ahead; opl4: G12 */
+#elif defined(LR_OPL) && defined(LR_GSM_LOG)
+#define LR_VERSION	"2026-11-30-opl4-log"	/* G10 bench: + the GS register record and trigger keys (lr_gsm.c) */
+#elif defined(LR_OPL) && defined(LR_GSM)
+#define LR_VERSION	"2026-11-30-opl4"	/* G10f: GSM / Screen from the game's settings (lr_gsm.c); opl4: G12 every card */
 #elif defined(LR_OPL)
-#define LR_VERSION	"2026-11-29-opl3f"	/* G1W stream (bit 10), opl3e: one READ per call by default; opl3f: A01 read-ahead */
+#define LR_VERSION	"2026-11-30-opl4n"	/* opl3e/3f + G12 every card, no GSM (LR_GSM=0: the E01 helper to ship before G10f's gate) */
 #elif defined(PS2HWEMU)
 #define LR_VERSION	"2026-11-29-a01c"	/* a01c: waits for the emulator's BT before the reader (lr_card.c); 0.86 a01-blk before */
 #else
@@ -246,6 +250,15 @@ static inline void lr_wr(u64 base, u32 off, u32 v)
 /* lr_hc.c: cooperative use of the emulator's running EHCI controller */
 void lr_hc_probe(const char *tag);	/* read-only: the emulator's port state and async ring */
 int  lr_hc_attach(void);
+#if defined(LR_GSM)
+int  lr_gsm_install(void);		/* G10f, gxemu OPL build only */
+void lr_gsm_game(u32 code);
+void lr_gsm_offsets(int dx, int dy);
+#endif
+#if defined(LR_GSM_LOG)
+void lr_gsm_bench(int dx, int dy, int move, int field, int pfix, int wide);
+void lr_gsm_dump(const char *tag);
+#endif
 #if defined(PS2HWEMU)
 int  lr_hc_emu_bt_up(void);	/* a01c: read-only; 1 once the emulator's own device (29..31) has a bulk pipe */
 #define LR_BT_WAIT_MS	3000u	/* a01c, the card-game helper: the most stage2 entry waits for it (lr_card.c) */
@@ -261,6 +274,9 @@ int  lr_usb_enumerate(void);
 int  lr_usb_clear_halt(int q);
 int  lr_msc_cmd(u32 lun, const u8 *cb, int cblen, u32 off, u32 len);
 int  lr_msc_select(int want, int rounds);
+#if defined(LR_OPL)
+int  lr_msc_scan(u32 *blocks, int nmax, int rounds);	/* G12: every LUN's blocks (0 = none); returns how many are ready */
+#endif
 int  lr_blk_read(u32 lba, u32 n, u32 off);
 #if defined(LR_OPL)
 int  lr_hc_in2_start(u32 off1, u32 len1, u32 off2, u32 len2);
@@ -366,8 +382,20 @@ void lr_take_card(void);	/* in gxemu/main.c: point Cobra's disc state at the car
 #define LR_OPL_K	1024u		/* windows: cards up to 1 TB */
 #define LR_OPL_T	(LR_OPL_C + 2u * LR_OPL_K)	/* tuning sectors: reading T + x sets tuning x (0..TN-1) */
 #define LR_OPL_TN	32768u		/* G1W: bits 10-14 (stream, its length); ends at 1,869,824, under LR_MENU_SECTORS */
+/* G10f: reading G + code sends a game's GSM / Screen settings (bits 0-4 GSM mode, 5 GSM on, 6-8 PS3 output,
+ * 9-10 fit, 11-12 smoothing); GO + code its offsets (bits 0-7 dx + 128, 8-15 dy + 128). Ends at 2,000,896. */
+#define LR_OPL_G	(LR_OPL_T + LR_OPL_TN)
+#define LR_OPL_GN	65536u
+#define LR_OPL_GO	(LR_OPL_G + LR_OPL_GN)
+/* G12 (11-30, every card at once; lr/opl/DESIGN.md "G12"): protocol v3. LUN l's window is W + l x N3 (512 MB of card);
+ * reading LC + l x K3 + k selects window k of LUN l. The helper serves the old layout (one window of the default LUN,
+ * commands at C + k) until the first v3 command sector is read. W + LUNS x N3 = C. */
+#define LR_OPL_LUNS	3u
+#define LR_OPL_N3	262144u
+#define LR_OPL_LC	2031616u	/* after GO's end (2,000,896); ends at 2,043,904, under LR_MENU_SECTORS */
+#define LR_OPL_K3	4096u		/* windows per LUN: cards up to 2 TiB */
 #define LR_OPL_MAGIC	"PRISMBD1"
-#define LR_OPL_HDR_VER	2u
+#define LR_OPL_HDR_VER	3u
 /* header (little-endian u32 at byte): 0 magic[8], 8 version, 12 state (0 ready, else LR_E_*),
  * 16/20 card blocks lo/hi, 24 block size, 28 W, 32 N, 36 C, 40 windows needed, 44 current
  * window, 48 reads, 52 errors, 64 helper version (31 chars).
@@ -393,7 +421,10 @@ void lr_take_card(void);	/* in gxemu/main.c: point Cobra's disc state at the car
  * its data waits ~20-200 ms (G1X 11-28): that STALL ends the stream softly (its status read, no reset). Any
  * other stream failure turns streaming off until the tuning is set again.
  * Header (version 2, G1W): 196 streams opened, 200 blocks drained (read and thrown away), 204 stream
- * failures, 208 us waited for a piece left running, 212 streams the reader dropped (ended softly). */
+ * failures, 208 us waited for a piece left running, 212 streams the reader dropped (ended softly).
+ * Header version 3 (G12): 216 current LUN (the one 12/16/20/44 describe), 220 N3, 224 LC, 228 K3, 232 LUNs in the
+ * table, 236 default LUN (the old layout's), 240 the layout served (0 old, 1 v3); 256 + 16 l: LUN l's state (0 ready,
+ * else LR_E_*), blocks lo, blocks hi. */
 #define LR_OPL_ST_MIN		512u	/* 256 KB: the emulator's own call size (G1U: 128 sectors a call) */
 #define LR_OPL_ST_MAX_DEF	1024u	/* 512 KB: a read elsewhere drains at most this much (~43 ms at 12 MB/s) */
 #define LR_OPL_BUF_OFF	0x0800		/* the card buffer in our DMA block, over the META + DATA areas, */

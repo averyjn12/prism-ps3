@@ -1,0 +1,19 @@
+LR_APP in any stage2 Makefile / build script of the tree (must be none):
+  none
+ref   card_gx_g5 = lr/out/lr_g5.bin (3aea7fc97d799d44)
+ref   card_hw_g5 = lr/out/lr_hw5c.bin (9643af4070d9227c)
+ref   opl_gx_g5 = lr/out/lr_opl_4_g5.bin (e4166e8cf9dd366c)
+ref   opl_gx_nogsm_g5 = lr/out/lr_opl_4n_g5.bin (37af2057e0f95b3d)
+ref   opl_hw_g5 = lr/out/lr_opl_4_hw.bin (dd6e20b1fa216f52)
+SAME  card_gx_g0.bin  cc025edcd3241c79  11960 B
+SAME  card_gx_g1.bin  fc486988edfc6fb6  26160 B
+SAME  card_gx_g3.bin  82f6a3c62369b205  39848 B
+SAME  card_gx_g5.bin  3aea7fc97d799d44  65120 B
+SAME  card_hw_g0.bin  1be2d07ca86dbbe8  12200 B
+SAME  card_hw_g5.bin  9643af4070d9227c  65240 B
+SAME  opl_gx_g5.bin  e4166e8cf9dd366c  63912 B
+SAME  opl_gx_gsmlog_g5.bin  4ebb0c06ea6dd035  67000 B
+SAME  opl_gx_nogsm_g5.bin  37af2057e0f95b3d  58408 B
+SAME  opl_hw_g5.bin  dd6e20b1fa216f52  60696 B
+ab_build: 10 identical, 0 different, 0 missing (of 10 A builds)
+exit 0

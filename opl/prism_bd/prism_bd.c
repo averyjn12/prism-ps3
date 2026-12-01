@@ -26,6 +26,14 @@ IRX_ID(MODNAME, 1, 1);
 #define C		1835008u
 #endif
 #define K		1024u
+/* G12 (11-30, every card at once; lr/opl/DESIGN.md "G12"): a header of version 3 lists the reader's LUNs; LUN l's
+ * window is W + l x N3, and reading LC + l x K3 + k selects its window k. A stand-in build moves them low too. */
+#ifndef N3
+#define N3		262144u
+#define LC		2031616u
+#endif
+#define K3		4096u
+#define LUNS		3u
 #define T		(C + 2u * K)	/* tuning sectors: reading T + x sets the helper's tuning x */
 #define TUNE_STREAM	(1024u | 256u | 1u)	/* G1W: card READs across calls + fused copy + cache (opl3d helper) */
 #define BLOCKS_PER_WIN	(N * 4u)
@@ -39,10 +47,16 @@ IRX_ID(MODNAME, 1, 1);
 #define MAX_RUN		64u		/* disc sectors per sceCdRead */
 #endif
 
-static struct block_device bd;
+/* one block device per card: devNr = its LUN (v3), so in game OPL's cdvdman attaches the card the game is on */
+static struct prs
+{
+	struct block_device bd;
+	u32 lun;
+	u64 blocks;
+} devs[LUNS];
 static u8 one[2048] __attribute__((aligned(64)));
-static u32 cur_k = 0xffffffffu, n_err;
-static u64 blocks;
+static u32 cur_k = 0xffffffffu, cur_lun = 0xffffffffu, n_err;
+static u8 v3;
 
 static u32 le32(const u8 *p)
 {
@@ -119,16 +133,31 @@ static int header(u32 k)
 	return 0;
 }
 
-static int select_window(u32 k)
+/* G12: the version 3 header for window k of LUN lun (selects it) */
+static int header3(u32 lun, u32 k)
 {
-	if (k == cur_k)
+	if (cd_read(LC + lun * K3 + k, 1, one))
+		return -1;
+	if (memcmp(one, "PRISMBD1", 8) != 0 || le32(one + 8) < 3 || le32(one + 12) != 0 || le32(one + 28) != W ||
+		le32(one + 44) != k || le32(one + 216) != lun || le32(one + 220) != N3 || le32(one + 224) != LC)
+		return -1;
+	return 0;
+}
+
+static int select_window(u32 lun, u32 k)
+{
+	if (k == cur_k && lun == cur_lun)
 		return 0;
-	if (k >= K || header(k))
+	if (k >= (v3 ? K3 : K) || (v3 ? header3(lun, k) : header(k)))
 	{
-		cur_k = 0xffffffffu;
+		cur_k = cur_lun = 0xffffffffu;
 		return -1;
 	}
 	cur_k = k;
+	cur_lun = lun;
+#if defined(PRISM_BD_INGAME)
+	ps_limit = v3 ? W + lun * N3 + N3 : W + N;	/* a stream never runs past this window's end */
+#endif
 	return 0;
 }
 
@@ -162,24 +191,27 @@ static int prs_read(struct block_device *b, u64 sector, void *buffer, u16 count)
 
 static int prs_read2(struct block_device *b, u64 sector, void *buffer, u16 count)
 {
+	struct prs *d = (struct prs *)b->priv;
 	u8 *out = (u8 *)buffer;
-	u32 left = count;
+	u32 left = count, wn = v3 ? N3 : N, base = v3 ? W + d->lun * N3 : W, sh = 2;
 
-	(void)b;
-	if (sector >= blocks || count > blocks - sector)
+	while ((4u << (sh - 2)) < wn * 4u)
+		sh++;	/* blocks per window = 2^sh (N and N3 are powers of two: no 64-bit divide on the IOP) */
+	if (sector >= d->blocks || count > d->blocks - sector)
 		return -1;
 	while (left)
 	{
-		u32 k = (u32)(sector / BLOCKS_PER_WIN), in = (u32)(sector % BLOCKS_PER_WIN), lsn = W + in / 4, sub = in % 4;
+		u32 s = (u32)sector;	/* < 2^32: the helper counts a card's blocks in 32 bits (cards up to 2 TiB) */
+		u32 k = s >> sh, in = s & ((1u << sh) - 1u), lsn = base + in / 4, sub = in % 4;
 
-		if (select_window(k))
+		if (select_window(d->lun, k))
 			return -1;
 		if (!sub && left >= 4 && !((u32)out & 3))
 		{
 			u32 ns = left / 4;
 
-			if (ns > N - in / 4)
-				ns = N - in / 4;	/* not past this window */
+			if (ns > wn - in / 4)
+				ns = wn - in / 4;	/* not past this window */
 			if (ns > MAX_RUN)
 				ns = MAX_RUN;
 			if (cd_read(lsn, ns, out))
@@ -316,14 +348,41 @@ int _start(int argc, char *argv[])
 #endif
 	}
 #endif
-	cur_k = 0;
-	blocks = (u64)le32(one + 16) | ((u64)le32(one + 20) << 32);
-	if (!blocks || le32(one + 24) != 512)
+	/* G12: a version 3 helper lists every LUN: one device per card that is ready. An older one serves one card. */
+	if (le32(one + 24) != 512)
 	{
-		printf(MODNAME ": header says %u-byte blocks, %lu of them: not started\n", le32(one + 24), (unsigned long)blocks);
+		printf(MODNAME ": header says %u-byte blocks: not started\n", le32(one + 24));
 		return MODULE_NO_RESIDENT_END;
 	}
-	printf(MODNAME ": card of %lu blocks, helper %.31s\n", (unsigned long)blocks, (const char *)one + 64);
+	v3 = (u8)(le32(one + 8) >= 3 && le32(one + 220) == N3 && le32(one + 224) == LC && le32(one + 228) == K3);
+	{
+		u32 l, n = 0;
+
+		for (l = 0; l < LUNS; l++)
+		{
+			u64 bl = 0;
+
+			if (v3 && le32(one + 256 + 16 * l) == 0)
+				bl = (u64)le32(one + 260 + 16 * l) | ((u64)le32(one + 264 + 16 * l) << 32);
+			else if (!v3 && l == 0)
+				bl = (u64)le32(one + 16) | ((u64)le32(one + 20) << 32);
+			devs[l].lun = l;
+			devs[l].blocks = bl;
+			if (bl)
+			{
+				n++;
+				printf(MODNAME ": card %u of %lu blocks, helper %.31s\n", l, (unsigned long)bl, (const char *)one + 64);
+			}
+		}
+		if (!n)
+		{
+			printf(MODNAME ": the helper lists no ready card: not started\n");
+			return MODULE_NO_RESIDENT_END;
+		}
+	}
+	/* the window the header read left selected: the old layout's window 0; v3 selects at the first read */
+	cur_k = v3 ? 0xffffffffu : 0;
+	cur_lun = v3 ? 0xffffffffu : 0;
 #if defined(PRISM_BD_INGAME)
 	printf(MODNAME ": at start the drive read %02x; %u sectors an old instance left drained, break %u\n", ps.init_status,
 		ps.init_drained, ps.init_broke);
@@ -334,19 +393,30 @@ int _start(int argc, char *argv[])
 	cd_read(T + TUNE_STREAM, 1, one);
 #endif
 
-	bd.priv = NULL;
-	bd.name = "prs";
-	bd.devNr = 0;
-	bd.parNr = 0;
-	bd.parId = 0;
-	bd.sectorSize = 512;
-	bd.sectorOffset = 0;
-	bd.sectorCount = blocks;
-	bd.read = prs_read;
-	bd.write = prs_write;
-	bd.flush = prs_flush;
-	bd.stop = prs_stop;
-	bd.path = NULL;
-	bdm_connect_bd(&bd);
+	{
+		u32 l;
+
+		for (l = 0; l < LUNS; l++)
+		{
+			struct block_device *bd = &devs[l].bd;
+
+			if (!devs[l].blocks)
+				continue;
+			bd->priv = &devs[l];
+			bd->name = "prs";
+			bd->devNr = (int)l;
+			bd->parNr = 0;
+			bd->parId = 0;
+			bd->sectorSize = 512;
+			bd->sectorOffset = 0;
+			bd->sectorCount = devs[l].blocks;
+			bd->read = prs_read;
+			bd->write = prs_write;
+			bd->flush = prs_flush;
+			bd->stop = prs_stop;
+			bd->path = NULL;
+			bdm_connect_bd(bd);
+		}
+	}
 	return MODULE_RESIDENT_END;
 }

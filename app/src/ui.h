@@ -69,4 +69,16 @@ void text_centre(int f, int cx, int y, int track, col_t c, const char *s);
 void fit(char *out, unsigned n, int f, const char *s, int w);
 int  font_h(int f);	/* logical */
 
+/* 2026-11-29 (lr/vshplug mod32, the XMB face's lag probe; ui.c's header). Both 0 in the app: it draws as before.
+ *   ui_parts  1 = with ui_clock set (screens.h), each top-level primitive's ticks, calls and pixels visited are added to
+ *             ui_part_t / _n / _px[UI_P_*] (a primitive called from another counts in the outer one only)
+ *   ui_fast   1 = the bit-exact fast paths (the same pixels; proven on the PC, HANDOFF mod32) */
+enum { UI_P_RECT, UI_P_TRI, UI_P_TEX, UI_P_TEXT, UI_P_CLEAR, UI_P_BGCOPY, UI_P_BGFULL, UI_PARTS };
+extern int ui_parts, ui_fast;
+extern u64 ui_part_t[UI_PARTS], ui_part_n[UI_PARTS], ui_part_px[UI_PARTS];
+extern u64 (*ui_clock)(void);	/* screens.c's (main.c sets it); the parts' clock */
+/* for a part timed outside ui.c (screens.c's backdrop): in = ui_part_in(UI_P_...); ...; ui_part_out(in) */
+int  ui_part_in(int kind);
+void ui_part_out(int in);
+
 #endif

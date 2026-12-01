@@ -7,4 +7,9 @@
  * out holds 12 bytes. *is_cd: the volume calls itself a CD (Cobra's rule). *raw: 2352-byte sectors. */
 typedef int (*disc_rd)(void *ctx, unsigned long long off, unsigned char *buf, unsigned len);
 int disc_id(void *ctx, disc_rd rd, char *out, int *is_cd, int *raw);
+/* 0.87: the SYSTEM.CNF's own bytes, read in ONE layout the caller names (sec bytes a sector, the 2048 user bytes at
+ * +data: 2048/0, raw Mode 2 2352/24, raw Mode 1 2352/16; OPL picks it from the image's first 16 bytes, it never tries
+ * each), into cnf: at most the file's recorded length, one 2048-byte sector and n. The byte count (>= 0), or -1 = no
+ * ISO9660 volume in that layout, -2..-4 as disc_id */
+int disc_cnf(void *ctx, disc_rd rd, int sec, int data, char *cnf, int n);
 #endif

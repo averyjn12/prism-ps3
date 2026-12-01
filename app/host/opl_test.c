@@ -683,7 +683,7 @@ static void world(int family)
 
 static game_t entry;
 
-/* the OPL entry for slot s, as the scan makes it */
+/* the OPL entry with lun s, as the scan makes it (0.87: one entry, lun = the first card holding an OPL game) */
 static const game_t *opl_entry(int s, int emu)
 {
 	static game_t l[4];
@@ -693,7 +693,7 @@ static const game_t *opl_entry(int s, int emu)
 	l[0].where = 1;
 	l[0].slot = (u8)s;
 	snprintf(l[0].path, sizeof l[0].path, "/PS2ISO/Game.iso");
-	n = opl_add_entries(l, 1, 4, emu, OPL_ISO_SIZE);
+	n = opl_add_entry(l, 1, 4, emu, OPL_ISO_SIZE, s);
 	if (n != 2)
 		return NULL;
 	entry = l[1];
@@ -801,60 +801,39 @@ static void t_core(void)
 	}
 }
 
-/* one entry per card slot with PS2 games, none on netemu */
+/* 0.87 (G12, Bananafuzzbuddy 12-01): ONE entry "OPL", only when the scan found a card holding a game OPL lists (lun >= 0) */
 static void t_entries(void)
 {
 	static game_t l[16];
-	int n, i;
+	int n, lun;
 
-	/* SD only: one entry */
 	memset(l, 0, sizeof l);
 	l[0].where = 1; l[0].slot = 1; snprintf(l[0].name, sizeof l[0].name, "Bully.iso");
-	l[1].where = 1; l[1].slot = 1; snprintf(l[1].name, sizeof l[1].name, "GTA.iso");
-	l[2].where = 2; snprintf(l[2].name, sizeof l[2].name, "Tiny Tees.iso");
-	n = opl_add_entries(l, 3, 16, OPL_GX, OPL_ISO_SIZE);
-	ok("entries: two SD games and one hard-disk game: ONE entry, \"OPL (SD card)\", lun 1",
-		n == 4 && l[3].kind == KIND_OPL && !strcmp(l[3].name, "OPL (SD card)") && opl_lun_of(&l[3]) == 1 && l[3].slot == 1,
-		"not one SD entry");
+	l[1].where = 2; snprintf(l[1].name, sizeof l[1].name, "Tiny Tees.iso");
+	n = opl_add_entry(l, 2, 16, OPL_GX, OPL_ISO_SIZE, 1);
+	ok("entries: a card with an OPL game (lun 1): ONE entry, named \"OPL\", kind OPL, carrier size, lun 1",
+		n == 3 && l[2].kind == KIND_OPL && !strcmp(l[2].name, "OPL") && opl_lun_of(&l[2]) == 1 && l[2].slot == 1 && l[2].where == 2
+		&& l[2].size == OPL_ISO_SIZE && !l[2].id[0], "not that entry");
 	ok("entries: its path is not the carrier's (the face would hand that to webMAN) and is a list field (no tab, no line end)",
-		n == 4 && strcmp(l[3].path, OPL_ISO) && !opl_is_carrier(l[3].path) && !strpbrk(l[3].path, "\t\r\n") && !strpbrk(l[3].name, "\t\r\n")
-		&& strlen(l[3].path) < 200, "it is");
-	/* Memory Stick + SD + CF */
-	memset(l, 0, sizeof l);
-	for (i = 0; i < 5; i++)
+		n == 3 && strcmp(l[2].path, OPL_ISO) && !opl_is_carrier(l[2].path) && !strpbrk(l[2].path, "\t\r\n") && !strpbrk(l[2].name, "\t\r\n")
+		&& strlen(l[2].path) < 200, "it is");
+	for (lun = 0; lun < 3; lun++)
 	{
-		l[i].where = 1;
-		l[i].slot = (u8)(i % 3 == 0 ? 1 : i % 3 == 1 ? 0 : 2);
+		memset(l, 0, sizeof l);
+		n = opl_add_entry(l, 0, 16, OPL_GX, OPL_ISO_SIZE, lun);
+		snprintf(det, sizeof det, "lun %d: n %d, entry lun %d", lun, n, n == 1 ? opl_lun_of(&l[0]) : -9);
+		ok("entries: the entry carries the lun it is given (0 Memory Stick, 1 SD, 2 CompactFlash)", n == 1 && opl_lun_of(&l[0]) == lun, det);
 	}
-	n = opl_add_entries(l, 5, 16, OPL_GX, OPL_ISO_SIZE);
-	ok("entries: games in all three slots: three entries, Memory Stick lun 0, SD lun 1, CompactFlash lun 2",
-		n == 8 && opl_lun_of(&l[5]) == 0 && opl_lun_of(&l[6]) == 1 && opl_lun_of(&l[7]) == 2 && !strcmp(l[5].name, "OPL (Memory Stick)")
-		&& !strcmp(l[7].name, "OPL (CompactFlash)"), "not one per slot");
-	/* MS and SD, the SD game a disc shortcut (kind 5) */
-	memset(l, 0, sizeof l);
-	l[0].where = 1; l[0].slot = 0;
-	l[1].where = 1; l[1].slot = 1; l[1].kind = 5;
-	n = opl_add_entries(l, 2, 16, OPL_GX, OPL_ISO_SIZE);
-	ok("entries: a slot counts only with a PS2 game file on it (a disc shortcut does not)", n == 3 && opl_lun_of(&l[2]) == 0, "wrong slots");
-	/* no card games */
-	memset(l, 0, sizeof l);
-	l[0].where = 2;
-	l[1].where = 3;
-	n = opl_add_entries(l, 2, 16, OPL_GX, OPL_ISO_SIZE);
-	ok("entries: no card game, no entry (hard disk and USB games do not count)", n == 2, "an entry");
-	/* netemu / unknown */
 	memset(l, 0, sizeof l);
 	l[0].where = 1; l[0].slot = 1;
-	ok("entries: none on netemu or an unread model, card games or not", opl_add_entries(l, 1, 16, opl_emu_for(3, 1), OPL_ISO_SIZE) == 1
-		&& opl_add_entries(l, 1, 16, opl_emu_for(0, 1), OPL_ISO_SIZE) == 1 && opl_add_entries(l, 1, 16, OPL_NONE, OPL_ISO_SIZE) == 1, "an entry");
-	/* A01 note */
-	n = opl_add_entries(l, 1, 16, OPL_HW, OPL_ISO_SIZE);
-	ok("entries: on a CECHA / CECHB the entry itself says OPL is untested there (the face shows the name, not the console)",
-		n == 2 && strstr(l[1].name, "untested on CECHA/CECHB") && !strncmp(l[1].name, "OPL (SD card)", 13), "no note");
-	n = opl_add_entries(l, 1, 16, OPL_GX, OPL_ISO_SIZE);
-	ok("entries: ... and on a CECHC / CECHE it does not", n == 2 && !strstr(l[1].name, "untested"), "a note");
-	/* the list is full */
-	ok("entries: a full list gets none", opl_add_entries(l, 1, 1, OPL_GX, OPL_ISO_SIZE) == 1, "past the end");
+	ok("entries: no card holding an OPL game (lun -1): no entry, card games or not", opl_add_entry(l, 1, 16, OPL_GX, OPL_ISO_SIZE, -1) == 1, "an entry");
+	ok("entries: a lun past CompactFlash: no entry", opl_add_entry(l, 1, 16, OPL_GX, OPL_ISO_SIZE, 3) == 1, "an entry");
+	ok("entries: none on netemu or an unread model", opl_add_entry(l, 1, 16, opl_emu_for(3, 1), OPL_ISO_SIZE, 1) == 1
+		&& opl_add_entry(l, 1, 16, opl_emu_for(0, 1), OPL_ISO_SIZE, 1) == 1 && opl_add_entry(l, 1, 16, OPL_NONE, OPL_ISO_SIZE, 1) == 1, "an entry");
+	n = opl_add_entry(l, 1, 16, OPL_HW, OPL_ISO_SIZE, 1);
+	ok("entries: on a CECHA / CECHB the name is plain \"OPL\" too (0.86's \"untested on CECHA/CECHB\" is gone: it ran on one)",
+		n == 2 && !strcmp(l[1].name, "OPL"), l[1].name);
+	ok("entries: a full list gets none", opl_add_entry(l, 1, 1, OPL_GX, OPL_ISO_SIZE, 1) == 1, "past the end");
 	/* opl_lun_of */
 	{
 		game_t g;
@@ -867,6 +846,203 @@ static void t_entries(void)
 		ok("entries: an entry path with no such LUN is refused", opl_lun_of(&g) == -1, "taken");
 		snprintf(g.path, sizeof g.path, "opl:lun=12");
 		ok("entries: an entry path with more after the LUN is refused", opl_lun_of(&g) == -1, "taken");
+	}
+}
+
+/* ------------------------------------------------------------------ 0.87: OPL's listing rule (opl_core.c) */
+typedef struct { unsigned char *p; size_t n; } img_t;
+
+static int rd_img(void *ctx, unsigned long long off, unsigned char *buf, unsigned len)
+{
+	img_t *m = (img_t *)ctx;
+
+	if (off + len > m->n)
+		return -1;
+	memcpy(buf, m->p + off, len);
+	return 0;
+}
+
+static void put32le(unsigned char *p, unsigned v)
+{
+	p[0] = (unsigned char)v; p[1] = (unsigned char)(v >> 8); p[2] = (unsigned char)(v >> 16); p[3] = (unsigned char)(v >> 24);
+}
+
+/* a 40-sector image: sec bytes a sector, user data at +data; raw = the raw-CD header on sector 0 (mode 1 at +16, mode 2
+ * at +24); volume at 16, root at 20, SYSTEM.CNF (text, its recorded length) at 25. cnf NULL = no SYSTEM.CNF */
+static img_t mkimg(int sec, int data, int raw, const char *cnf)
+{
+	img_t m;
+	unsigned char *s, *e;
+	int k;
+
+	m.n = 40u * (size_t)sec;
+	m.p = calloc(1, m.n);
+	if (raw)
+		for (k = 0; k < 40; k++)
+		{
+			unsigned char *h = m.p + (size_t)k * sec;
+			int f = k + 150;
+
+			h[0] = 0;
+			memset(h + 1, 0xFF, 10);
+			h[11] = 0;
+			h[12] = (unsigned char)((f / 4500 / 10) * 16 + (f / 4500) % 10);
+			h[13] = (unsigned char)((f / 75 % 60 / 10) * 16 + (f / 75 % 60) % 10);
+			h[14] = (unsigned char)((f % 75 / 10) * 16 + (f % 75) % 10);
+			h[15] = data == 16 ? 1 : 2;
+		}
+	s = m.p + 16 * sec + data;
+	s[0] = 1;
+	memcpy(s + 1, "CD001", 5);
+	put32le(s + 158, 20);
+	e = m.p + 20 * sec + data;
+	e[0] = 34; e[32] = 1;
+	e += 34;
+	e[0] = 34; e[32] = 1; e[33] = 1;
+	e += 34;
+	if (cnf)
+	{
+		e[0] = 46; e[32] = 12; memcpy(e + 33, "SYSTEM.CNF;1", 12); put32le(e + 2, 25); put32le(e + 10, (unsigned)strlen(cnf));
+		memcpy(m.p + 25 * sec + data, cnf, strlen(cnf));
+	}
+	return m;
+}
+
+static void t_rule(void)
+{
+	static const struct { const char *name; int want; } nm[] = {
+		{ "Game.iso", OPL_FMT_PLAIN }, { "game.ISO", OPL_FMT_PLAIN }, { "Crazy Taxi (USA).bin", OPL_FMT_PLAIN }, { "x.Zso", OPL_FMT_PLAIN },
+		{ "a.iso", OPL_FMT_PLAIN }, { ".iso", 0 }, { "iso", 0 }, { "", 0 }, { "Game.iso.0", 0 }, { "Game.bin.0", 0 }, { "Game.img", 0 },
+		{ "Game.cso", 0 }, { "Game.cue", 0 }, { "Game.isox", 0 }, { "Game iso", 0 },
+		{ "SLUS_209.46.Bully.iso", OPL_FMT_OLD }, { "SLUS_209.46.B.iso", OPL_FMT_OLD }, { "SLUS_209.46..iso", OPL_FMT_PLAIN },
+		{ "SLUS-209.46.Bully.iso", OPL_FMT_PLAIN }, { "SLUS_209_46.Bully.iso", OPL_FMT_PLAIN }, { "slus_209.46.lower.BIN", OPL_FMT_OLD },
+	};
+	static const struct { const char *cnf; int want; } cf[] = {
+		{ "BOOT2 = cdrom0:\\SLUS_209.46;1\r\nVER = 1.00\r\nVMODE = NTSC\r\n", 1 },
+		{ "BOOT2=cdrom0:\\SLUS_209.46;1\r\n", 1 },
+		{ "\r\n\r\n   BOOT2 \t=   cdrom0:SLUS_209.46\r\n", 1 },
+		{ "VER = 1.00\r\nBOOT2 = cdrom0:\\SCES_500.51;1\r\n", 1 },
+		{ "BOOT2 = cdrom0:\\\\\\X;1", 1 },
+		{ "BOOT2 = host:X", 1 },
+		{ "BOOT = cdrom:\\SLUS_005.94;1\r\nTCB = 4\r\n", 0 },		/* a PS1 disc */
+		{ "boot2 = cdrom0:\\SLUS_209.46;1\r\n", 0 },		/* the key's case as written */
+		{ "BOOT2 = cdrom0:\;1\r\n", 0 },				/* no name */
+		{ "BOOT2 = cdrom0:\r\n", 0 },
+		{ "BOOT2 = SLUS_209.46;1\r\n", 0 },				/* no ':' */
+		{ "BOOT2 =\r\n", 0 },
+		{ "BOOT2 = ", 0 },
+		{ "BOOT2", 0 },
+		{ "BOO", 0 },
+		{ "", 0 },
+		{ "VER = 1.00\r\nVMODE = NTSC\r\n", 0 },
+		{ "XBOOT2 = cdrom0:\\SLUS_209.46;1\r\n", 0 },
+		{ "BOOT2X = cdrom0:\\SLUS_209.46;1\r\n", 0 },		/* the fork goes on with a NULL pointer here */
+		{ "BOOT2 = cdrom0 :\\SLUS_209.46;1\r\n", 0 },		/* the key stops at the space */
+	};
+	char cnfbig[1100];
+	unsigned char h[16];
+	int i, bad = -1;
+
+	for (i = 0; i < (int)(sizeof nm / sizeof nm[0]); i++)
+		if (opl_name_format(nm[i].name) != nm[i].want && bad < 0)
+			bad = i;
+	snprintf(det, sizeof det, "\"%s\" -> %d, wants %d", bad >= 0 ? nm[bad].name : "", bad >= 0 ? opl_name_format(nm[bad].name) : 0, bad >= 0 ? nm[bad].want : 0);
+	ok("rule: names (extension any case, old format = '_' at 4, '.' at 8 and 11, length >= 17; no split part, no other type)", bad < 0, det);
+	{
+		char n[200];
+
+		memset(n, 'a', sizeof n);
+		strcpy(n + 160, ".iso");
+		ok("rule: a plain name part of 160 characters is listed", opl_name_format(n) == OPL_FMT_PLAIN, "skipped");
+		memset(n, 'a', sizeof n);
+		strcpy(n + 161, ".iso");
+		ok("rule: ... of 161 is skipped (ISO_GAME_NAME_MAX)", opl_name_format(n) == 0, "listed");
+		memset(n, 'a', sizeof n);
+		memcpy(n, "SLUS_209.46.", 12);
+		strcpy(n + 12 + 160, ".iso");
+		ok("rule: an old-format name with a 160-character part is listed", opl_name_format(n) == OPL_FMT_OLD, "skipped");
+		memset(n, 'a', sizeof n);
+		memcpy(n, "SLUS_209.46.", 12);
+		strcpy(n + 12 + 161, ".iso");
+		ok("rule: ... with 161 is skipped", opl_name_format(n) == 0, "listed");
+	}
+	bad = -1;
+	for (i = 0; i < (int)(sizeof cf / sizeof cf[0]); i++)
+		if (opl_cnf_boot2(cf[i].cnf, (int)strlen(cf[i].cnf)) != cf[i].want && bad < 0)
+			bad = i;
+	snprintf(det, sizeof det, "\"%s\" wants %d", bad >= 0 ? cf[bad].cnf : "", bad >= 0 ? cf[bad].want : 0);
+	ok("rule: SYSTEM.CNF BOOT2 lines (ps2cnf.c + GetStartupExecName)", bad < 0, det);
+	memset(cnfbig, ' ', sizeof cnfbig);
+	memcpy(cnfbig + 1015, "BOOT2 = cdrom0:\\X;1", 19);
+	ok("rule: OPL reads 1023 bytes of SYSTEM.CNF: a BOOT2 line past them does not count",
+		!opl_cnf_boot2(cnfbig, (int)sizeof cnfbig), "counted");
+	memset(cnfbig, ' ', sizeof cnfbig);
+	memcpy(cnfbig + 990, "BOOT2 = cdrom0:\\X;1", 19);
+	ok("rule: ... one inside them does", opl_cnf_boot2(cnfbig, (int)sizeof cnfbig), "not counted");
+	ok("rule: n = 0 and n < 0 hold no line", !opl_cnf_boot2("BOOT2 = cdrom0:\\X;1", 0) && !opl_cnf_boot2("BOOT2 = cdrom0:\\X;1", -1), "a line");
+	/* the raw-CD header */
+	memset(h, 0xFF, 16);
+	h[0] = 0; h[11] = 0; h[12] = 0; h[13] = 2; h[14] = 0; h[15] = 2;
+	ok("rule: raw header mode 2 -> data at +24", opl_raw_hdr(h) == 24, "not 24");
+	h[15] = 1;
+	ok("rule: raw header mode 1 -> data at +16", opl_raw_hdr(h) == 16, "not 16");
+	{
+		static const int pos[] = { 0, 1, 5, 10, 11, 12, 13, 14, 15 };
+		int j, wrong = -1;
+
+		for (j = 0; j < (int)(sizeof pos / sizeof pos[0]); j++)
+		{
+			unsigned char t[16];
+
+			memcpy(t, h, 16);
+			t[pos[j]] ^= pos[j] == 15 ? 0x02 : 0x01;
+			if (opl_raw_hdr(t) && wrong < 0)
+				wrong = pos[j];
+		}
+		snprintf(det, sizeof det, "byte %d changed and still a raw header", wrong);
+		ok("rule: any header byte wrong (sync, MSF 00 02 00, mode 1 or 2): not raw", wrong < 0, det);
+	}
+	/* whole images through opl_file_listed */
+	{
+		static const char *const boot2 = "BOOT2 = cdrom0:\\SLUS_209.46;1\r\nVER = 1.00\r\n";
+		static const char *const ps1 = "BOOT = cdrom:\\SLUS_005.94;1\r\nTCB = 4\r\n";
+		img_t m;
+
+		m = mkimg(2048, 0, 0, boot2);
+		ok("rule: a 2048-byte image with BOOT2 is listed (.iso, .bin, .zso alike)", opl_file_listed("Game.iso", &m, rd_img)
+			&& opl_file_listed("Game.bin", &m, rd_img) && opl_file_listed("Game.zso", &m, rd_img), "skipped");
+		ok("rule: ... but not under a name OPL skips", !opl_file_listed("Game.iso.0", &m, rd_img) && !opl_file_listed("Game.cso", &m, rd_img), "listed");
+		free(m.p);
+		m = mkimg(2048, 0, 0, ps1);
+		ok("rule: a PS1 image (BOOT, no BOOT2) is skipped", !opl_file_listed("MGS.iso", &m, rd_img), "listed");
+		ok("rule: ... unless its name is old format: listed unopened", opl_file_listed("SLUS_005.94.MGS.iso", &m, rd_img), "skipped");
+		free(m.p);
+		m = mkimg(2048, 0, 0, NULL);
+		ok("rule: a volume with no SYSTEM.CNF is skipped", !opl_file_listed("Game.iso", &m, rd_img), "listed");
+		free(m.p);
+		m = mkimg(2352, 24, 1, boot2);
+		ok("rule: a raw Mode 2 image (header) with BOOT2 is listed", opl_file_listed("Crazy Taxi (USA).bin", &m, rd_img), "skipped");
+		free(m.p);
+		m = mkimg(2352, 16, 1, boot2);
+		ok("rule: a raw Mode 1 image (header) with BOOT2 is listed", opl_file_listed("Game.bin", &m, rd_img), "skipped");
+		free(m.p);
+		m = mkimg(2352, 24, 0, boot2);
+		ok("rule: raw sectors WITHOUT the header: OPL reads 2048-byte sectors, finds no volume: skipped",
+			!opl_file_listed("Game.bin", &m, rd_img), "listed (the app tried a second layout)");
+		free(m.p);
+		m = mkimg(2352, 16, 1, boot2);
+		m.p[15] = 2;	/* the header says mode 2: OPL reads at +24, and the volume sits at +16 */
+		ok("rule: the header's mode picks the one layout read", !opl_file_listed("Game.bin", &m, rd_img), "listed");
+		free(m.p);
+		m = mkimg(2048, 0, 0, NULL);
+		memcpy(m.p, "ZISO", 4);
+		ok("rule: a ZISO image is counted on its magic (the app cannot inflate it), for any OPL extension",
+			opl_file_listed("Game.zso", &m, rd_img) && opl_file_listed("Game.iso", &m, rd_img), "skipped");
+		free(m.p);
+		m.p = calloc(1, 10);
+		m.n = 10;
+		ok("rule: a 10-byte file is skipped (plain name)", !opl_file_listed("Game.iso", &m, rd_img), "listed");
+		free(m.p);
 	}
 }
 
@@ -1189,6 +1365,7 @@ int main(int argc, char **argv)
 	sha_mem(norm_a01_bin, sizeof norm_a01_bin, norm_a01_sha);
 	t_core();
 	t_entries();
+	t_rule();
 	t_start_ok(2);
 	t_start_ok(1);
 	t_refuse();

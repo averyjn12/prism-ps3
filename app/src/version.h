@@ -1,4 +1,4 @@
 #ifndef PRISM_APP_VERSION_H
 #define PRISM_APP_VERSION_H
-#define APP_VERSION	"0.86.1 (2026-11-29)"
+#define APP_VERSION	"0.87 (2026-12-01)"
 #endif

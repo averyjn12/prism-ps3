@@ -1,4 +1,4 @@
-/* 0.86: OPL for Prism from Prism's PS2 list (lr/opl/carrier/out/release_086/SHIPSET_086.md, the OPL owner's ship set):
+/* 0.86: OPL for Prism from Prism's PS2 list (0.87: the OPL owner's G12 ship set, lr/opl/HANDOFF_G12_TO_54.md):
  * the part with no console calls (host/opl_test.py builds it on the PC). opl.c is the console side.
  *
  * What an OPL start is (SHIPSET section 3), in this order: the helper's sha256 checked; the one-shot trigger
@@ -10,17 +10,19 @@
 #define PRISM_APP_OPL_CORE_H
 #include <ppu-types.h>
 #include "games.h"
+#include "discid.h"
 
 #define OPL_NONE	0	/* netemu (no PS2 hardware) or a model Prism could not read: no OPL */
 #define OPL_GX		1	/* ps2_gxemu: CECHC / CECHE (check.c model family 2) */
-#define OPL_HW		2	/* ps2_emu, "hwemu": CECHA / CECHB (model family 1); OPL never run on one (SHIPSET section 4) */
+#define OPL_HW		2	/* ps2_emu, "hwemu": CECHA / CECHB (model family 1); OPL ran on the A01 tester's (0.86.1) */
 
 #define OPL_TRIG_SZ	512
 /* the carrier: in the package (build_app.sh pins it by this sha256), and the ONLY place it was ever run from */
 #define OPL_ISO_SRC	"/dev_hdd0/game/PRSM00001/USRDIR/setup/opl.iso"
 #define OPL_ISO		"/dev_hdd0/PS2ISO/Prism OPL.iso"
 #define OPL_ISO_NAME	"Prism OPL.iso"
-#define OPL_ISO_SHA	"61cdc7d2bf6b976e0e95b63b0407587d108cf16fbb29c913be0c761ae13439f0"
+/* 0.87: the G12 carrier (PRISM_OPL_G12.iso d7ed8bb5 sha1; Mode 6 default for Prism-card games), shipped as Prism OPL.iso */
+#define OPL_ISO_SHA	"d00465287d898c2c34dcc00723ec2e13641cc602557a588625e62b6fb1a923de"
 #define OPL_ISO_SIZE	3899392ULL
 /* an OPL entry's path in the lists (games.c, GAMES_LIST, the face's PRISMREQ1): not a file, and never the carrier's
  * own path, which the face would hand to webMAN (a plain PS2 start: OPL with no card) */
@@ -46,7 +48,25 @@ int opl_trigger(char out[OPL_TRIG_SZ], int lun);
 int opl_is_carrier(const char *path);
 /* an OPL entry's LUN, or -1 when g is not an OPL entry (kind KIND_OPL and a path OPL_PATH_FMT makes) */
 int opl_lun_of(const game_t *g);
-/* after the scan: one OPL entry per card slot that holds PS2 games (where 1, kind < 4) of list[0..n), appended while
- * n < max; none for OPL_NONE. Returns the new count. size = the carrier's (shown as the entry's size). */
-int opl_add_entries(game_t *list, int n, int max, int emu, u64 size);
+/* 0.87 (G12, Bananafuzzbuddy 12-01): after the scan, ONE entry "OPL" appended while n < max, when lun (0..2) is the first card read
+ * that holds a game OPL lists (opl_file_listed over lr_fs_list_opl); none for lun < 0 or OPL_NONE. The helper serves every
+ * ready card, so lun is only the trigger's lun=. Returns the new count. size = the carrier's (shown as the entry's size). */
+int opl_add_entry(game_t *list, int n, int max, int emu, u64 size, int lun);
+
+/* 0.87: OPL for Prism's own listing rule, read from the fork (opl_core.c has the sources and line of reasoning) */
+#define OPL_NAME_MAX	160	/* supportbase.h ISO_GAME_NAME_MAX */
+#define OPL_CNF_MAX	1024	/* ps2cnf.c CNF_LEN_MAX: OPL reads at most 1023 bytes of SYSTEM.CNF */
+#define OPL_CNF_PATH	64	/* ps2cnf.h CNF_PATH_LEN_MAX */
+#define OPL_FMT_OLD	1	/* "SLUS_209.46.Name.iso": listed without opening the file */
+#define OPL_FMT_PLAIN	2	/* any other name: listed when the image's SYSTEM.CNF gives a BOOT2 start name */
+/* a file name (no folder): 0 = OPL skips it, OPL_FMT_OLD or OPL_FMT_PLAIN */
+int opl_name_format(const char *name);
+/* 1 = SYSTEM.CNF (cnf, n bytes) gives a BOOT2 start name OPL takes (ps2cnfGetBootFile + GetStartupExecName) */
+int opl_cnf_boot2(const char *cnf, int n);
+/* the raw-CD header in an image's first 16 bytes: 16 (mode 1) or 24 (mode 2), the user data's offset in a 2352-byte
+ * sector; 0 = none (2048-byte sectors) */
+int opl_raw_hdr(const unsigned char s[16]);
+/* 1 = OPL lists this whole file (name without folder; its bytes through rd/ctx from byte 0). A "ZISO" image counts on its
+ * magic alone: the app cannot inflate it to read SYSTEM.CNF (the one gap) */
+int opl_file_listed(const char *name, void *ctx, disc_rd rd);
 #endif

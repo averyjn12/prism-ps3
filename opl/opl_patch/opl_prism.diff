@@ -141,6 +141,62 @@ index 43e6d2f..e5c0cf1 100644
  void sbCreateFolders(const char *path, int createDiscImgFolders);
  
  // ISO9660 filesystem management functions.
+diff --git a/modules/iopcore/cdvdman/cdvdman.c b/modules/iopcore/cdvdman/cdvdman.c
+index 403aa04..1ddf235 100644
+--- a/modules/iopcore/cdvdman/cdvdman.c
++++ b/modules/iopcore/cdvdman/cdvdman.c
+@@ -237,6 +237,31 @@ int DeviceReadSectorsCompressed(u64 lsn, void *addr, unsigned int count)
+     return (ziso_read_sector(addr, (u32)lsn, count) == count) ? SCECdErNO : SCECdErEOM;
+ }
+ 
++// OPL for Prism (G12): a raw CD image; at most 5 sectors per bounce (5 x 2352 + 2047 bytes fit 8 file sectors)
++#define BIN_BOUNCE 8
++static u8 *bin_bounce;
++static u32 bin_hdr;
++
++static int DeviceReadSectorsBin(u64 lsn, void *addr, unsigned int count)
++{
++    u8 *out = addr;
++
++    while (count > 0) {
++        u32 n = count > 5 ? 5 : count, b0 = (u32)lsn * 2352u + bin_hdr, in = b0 & 2047, i;
++        u32 nfs = (in + (n - 1) * 2352u + 2048u + 2047u) >> 11;
++        int r = DeviceReadSectors(b0 >> 11, bin_bounce, nfs);
++
++        if (r != SCECdErNO)
++            return r;
++        for (i = 0; i < n; i++)
++            memcpy(out + i * 2048, bin_bounce + in + i * 2352u, 2048);
++        out += n * 2048;
++        lsn += n;
++        count -= n;
++    }
++    return SCECdErNO;
++}
++
+ static int probed = 0;
+ static int ProbeZSO(u8 *buffer)
+ {
+@@ -250,6 +275,19 @@ static int ProbeZSO(u8 *buffer)
+         initCache();
+         // redirect sector reader
+         DeviceReadSectorsPtr = &DeviceReadSectorsCompressed;
++    } else if (!buffer[0] && !buffer[11] && !buffer[12] && buffer[13] == 2 && !buffer[14] &&
++               (buffer[15] == 1 || buffer[15] == 2)) {
++        int i, raw = 1;
++
++        for (i = 1; i < 11; i++)
++            if (buffer[i] != 0xff)
++                raw = 0;
++        if (raw) { // OPL for Prism (G12): a raw CD image
++            bin_hdr = buffer[15] == 1 ? 16 : 24;
++            bin_bounce = AllocSysMemory(ALLOC_FIRST, BIN_BOUNCE * 2048, NULL);
++            if (bin_bounce)
++                DeviceReadSectorsPtr = &DeviceReadSectorsBin;
++        }
+     }
+     return 1;
+ }
 diff --git a/modules/iopcore/cdvdman/device-bdm.c b/modules/iopcore/cdvdman/device-bdm.c
 index 72b59f7..aaa15b2 100644
 --- a/modules/iopcore/cdvdman/device-bdm.c
@@ -156,8 +212,54 @@ index 72b59f7..aaa15b2 100644
  }
  
  int DeviceReadSectors(u64 lsn, void *buffer, unsigned int sectors)
+diff --git a/modules/isofs/isofs.c b/modules/isofs/isofs.c
+index df8c2ea..d6e23a6 100644
+--- a/modules/isofs/isofs.c
++++ b/modules/isofs/isofs.c
+@@ -179,6 +179,21 @@ static int cdEmuReadCompressed(u32 lsn, unsigned int count, void *addr)
+     return (ziso_read_sector(addr, lsn, count) == count) ? 0 : -EIO;
+ }
+ 
++// OPL for Prism (G12): a raw CD image: sector lsn's data at lsn x 2352 + bin_hdr (16 mode 1, 24 mode 2 form 1)
++static u32 bin_hdr;
++
++static int cdEmuReadBin(u32 lsn, unsigned int count, void *buffer)
++{
++    u8 *p = buffer;
++
++    for (; count > 0; count--, lsn++, p += 2048) {
++        lseek(MountPoint.fd, (int)(lsn * 2352u + bin_hdr), SEEK_SET);
++        if (read(MountPoint.fd, p, 2048) != 2048)
++            return -EIO;
++    }
++    return 0;
++}
++
+ static int (*cdEmuRead)(u32 lsn, unsigned int count, void *buffer) = &cdEmuReadRaw;
+ 
+ //-------------------------------------------------------------------------
+@@ -520,7 +535,19 @@ static int ProbeZISO(int fd)
+         cdEmuRead = &cdEmuReadCompressed;
+         return 1;
+     } else {
++        u8 s[16];
++        int i, raw;
++
+         cdEmuRead = &cdEmuReadRaw;
++        // OPL for Prism (G12): a raw CD image (sync 00 FF x10 00, MSF 00:02:00, mode 1 or 2)
++        longLseek(fd, 0);
++        raw = read(fd, s, 16) == 16 && !s[0] && !s[11] && !s[12] && s[13] == 2 && !s[14] && (s[15] == 1 || s[15] == 2);
++        for (i = 1; raw && i < 11; i++)
++            raw = s[i] == 0xff;
++        if (raw) {
++            bin_hdr = s[15] == 1 ? 16 : 24;
++            cdEmuRead = &cdEmuReadBin;
++        }
+         return 0;
+     }
+ }
 diff --git a/src/bdmsupport.c b/src/bdmsupport.c
-index 0cbb482..d55d733 100644
+index 0cbb482..a708fee 100644
 --- a/src/bdmsupport.c
 +++ b/src/bdmsupport.c
 @@ -33,12 +33,29 @@ void bdmInitDevicesData();
@@ -240,7 +342,7 @@ index 0cbb482..d55d733 100644
      sbDelete(&pDeviceData->bdmGames, pDeviceData->bdmPrefix, "/", pDeviceData->bdmGameCount, id);
      pDeviceData->bdmULSizePrev = -2;
      pDeviceData->ForceRefresh = 1;
-@@ -308,6 +337,8 @@ static void bdmRenameGame(item_list_t *itemList, int id, char *newName)
+@@ -308,11 +337,47 @@ static void bdmRenameGame(item_list_t *itemList, int id, char *newName)
  {
      bdm_device_data_t *pDeviceData = (bdm_device_data_t *)itemList->priv;
  
@@ -249,7 +351,46 @@ index 0cbb482..d55d733 100644
      sbRename(&pDeviceData->bdmGames, pDeviceData->bdmPrefix, "/", pDeviceData->bdmGameCount, id, newName);
      pDeviceData->bdmULSizePrev = -2;
      pDeviceData->ForceRefresh = 1;
-@@ -345,7 +376,7 @@ void bdmLaunchGame(item_list_t *itemList, int id, config_set_t *configSet)
+ }
+ 
++// OPL for Prism (G10f): the helper's settings sectors (lr/tree prism/lr.h LR_OPL_G / LR_OPL_GO)
++#define PRISM_SEC_G  1869824u
++#define PRISM_SEC_GO (PRISM_SEC_G + 65536u)
++
++static void prismSendScreen(config_set_t *configSet)
++{
++    static u8 buf[2048] __attribute__((aligned(64)));
++    sceCdRMode mode = {0, SCECdSpinNom, SCECdSecS2048, 0};
++    config_set_t *src = configSet;
++    int g = 0, on = 0, vm = 0, dx = 0, dy = 0, out = 0, fit = 0, sm = 0;
++    u32 code;
++
++    if (!configGetInt(configSet, CONFIG_ITEM_GSMSOURCE, &g))
++        src = configGetByType(CONFIG_GAME); // as InitGSMConfig: the game's own only when $GSMSource is there
++    if (configGetInt(src, CONFIG_ITEM_ENABLEGSM, &on) && on) {
++        configGetInt(src, CONFIG_ITEM_GSMVMODE, &vm);
++        configGetInt(src, CONFIG_ITEM_GSMXOFFSET, &dx);
++        configGetInt(src, CONFIG_ITEM_GSMYOFFSET, &dy);
++    }
++    configGetInt(src, "$PrismOutput", &out);
++    configGetInt(src, "$PrismFit", &fit);
++    configGetInt(src, "$PrismSmooth", &sm);
++    code = (u32)(vm & 31) | (on ? 32u : 0u) | ((u32)(out & 7) << 6) | ((u32)(fit & 3) << 9) | ((u32)(sm & 3) << 11);
++    if (sceCdRead(PRISM_SEC_G + code, 1, buf, &mode))
++        sceCdSync(0);
++    if (on && (dx || dy)) {
++        dx = dx < -128 ? -128 : dx > 127 ? 127 : dx;
++        dy = dy < -128 ? -128 : dy > 127 ? 127 : dy;
++        if (sceCdRead(PRISM_SEC_GO + (u32)((dx + 128) | ((dy + 128) << 8)), 1, buf, &mode))
++            sceCdSync(0);
++    }
++    printf("OPL for Prism: game settings %x to the helper (GSM %d mode %d, offsets %d %d)\n", code, on, vm, dx, dy);
++}
++
+ void bdmLaunchGame(item_list_t *itemList, int id, config_set_t *configSet)
+ {
+     int i, fd, iop_fd, index, compatmask = 0;
+@@ -345,7 +410,7 @@ void bdmLaunchGame(item_list_t *itemList, int id, config_set_t *configSet)
      for (vmc_id = 0; vmc_id < 2; vmc_id++) {
          memset(&bdm_vmc_infos, 0, sizeof(bdm_vmc_infos_t));
          configGetVMC(configSet, vmc_name, sizeof(vmc_name), vmc_id);
@@ -258,7 +399,16 @@ index 0cbb482..d55d733 100644
              have_error = 1;
              int vmcSizeInMb = sysCheckVMC(pDeviceData->bdmPrefix, "/", vmc_name, 0, &vmc_superblock);
              if (vmcSizeInMb > 0) {
-@@ -570,6 +601,8 @@ void bdmLaunchGame(item_list_t *itemList, int id, config_set_t *configSet)
+@@ -422,6 +487,8 @@ void bdmLaunchGame(item_list_t *itemList, int id, config_set_t *configSet)
+     }
+ 
+     compatmask = sbPrepare(game, configSet, irx_size, irx, &index);
++    if (pDeviceData->bdmDeviceType == BDM_TYPE_PRISM) // OPL for Prism (G10f)
++        prismSendScreen(configSet);
+     settings = (struct cdvdman_settings_bdm *)((u8 *)irx + index);
+     if (settings == NULL)
+         return;
+@@ -570,6 +637,8 @@ void bdmLaunchGame(item_list_t *itemList, int id, config_set_t *configSet)
      } else if (!strcmp(bdmCurrentDriver, "sdc") && strlen(bdmCurrentDriver) == 3) {
          settings->common.fakemodule_flags |= 0;
          sysLaunchLoaderElf(filename, "BDM_M4S_MODE", irx_size, irx, size_mcemu_irx, bdm_mcemu_irx, EnablePS2Logo, compatmask);
@@ -267,7 +417,7 @@ index 0cbb482..d55d733 100644
      } else if (!strcmp(bdmCurrentDriver, "ata") && strlen(bdmCurrentDriver) == 3) {
          settings->common.fakemodule_flags |= FAKE_MODULE_FLAG_DEV9;
          settings->common.fakemodule_flags |= FAKE_MODULE_FLAG_ATAD;
-@@ -580,7 +613,18 @@ void bdmLaunchGame(item_list_t *itemList, int id, config_set_t *configSet)
+@@ -580,7 +649,18 @@ void bdmLaunchGame(item_list_t *itemList, int id, config_set_t *configSet)
  static config_set_t *bdmGetConfig(item_list_t *itemList, int id)
  {
      bdm_device_data_t *pDeviceData = (bdm_device_data_t *)itemList->priv;
@@ -287,7 +437,7 @@ index 0cbb482..d55d733 100644
  }
  
  static int bdmGetImage(item_list_t *itemList, char *folder, int isRelative, char *value, char *suffix, GSTEXTURE *resultTex, short psm)
-@@ -676,6 +720,8 @@ static void bdmShutdown(item_list_t *itemList)
+@@ -676,6 +756,8 @@ static void bdmShutdown(item_list_t *itemList)
  static int bdmCheckVMC(item_list_t *itemList, char *name, int createSize)
  {
      bdm_device_data_t *pDeviceData = (bdm_device_data_t *)itemList->priv;
@@ -296,7 +446,7 @@ index 0cbb482..d55d733 100644
      return sysCheckVMC(pDeviceData->bdmPrefix, "/", name, createSize, NULL);
  }
  
-@@ -831,9 +877,16 @@ int bdmUpdateDeviceData(item_list_t *itemList)
+@@ -831,9 +913,16 @@ int bdmUpdateDeviceData(item_list_t *itemList)
          else if (!strcmp(pDeviceData->bdmDriver, "ata") && strlen(pDeviceData->bdmDriver) == 3) {
              pDeviceData->bdmDeviceType = BDM_TYPE_ATA;
              itemList->flags = MODE_FLAG_COMPAT_DMA;
@@ -332,6 +482,30 @@ index c9ac92d..788553e 100644
  };
  
  static int strToColor(const char *string, unsigned char *color)
+diff --git a/src/guigame.c b/src/guigame.c
+index 98b5a89..2786a9f 100644
+--- a/src/guigame.c
++++ b/src/guigame.c
+@@ -1001,7 +1001,7 @@ int guiGameSaveConfig(config_set_t *configSet, item_list_t *support)
+             configRemoveKey(configSet, CONFIG_ITEM_DMA);
+     }
+ 
+-    if (compatMode != 0)
++    if (compatMode != 0 || (configSet->filename && strstr(configSet->filename, "/PRISMCFG/"))) // OPL for Prism: 0 kept
+         result = configSetInt(configSet, CONFIG_ITEM_COMPAT, compatMode);
+     else
+         configRemoveKey(configSet, CONFIG_ITEM_COMPAT);
+@@ -1469,7 +1469,9 @@ void guiGameLoadConfig(item_list_t *support, config_set_t *configSet)
+         diaSetInt(diaCompatConfig, COMPAT_DMA, 0);
+ 
+     compatMode = 0;
+-    configGetInt(configSet, CONFIG_ITEM_COMPAT, &compatMode);
++    if (!configGetInt(configSet, CONFIG_ITEM_COMPAT, &compatMode) && configSet->filename &&
++        strstr(configSet->filename, "/PRISMCFG/"))
++        compatMode = COMPAT_MODE_6; // OPL for Prism (G12): IGR off by default on the Prism cards
+     for (i = 0; i < COMPAT_MODE_COUNT; ++i)
+         diaSetInt(diaCompatConfig, COMPAT_MODE_BASE + i, (compatMode & (1 << i)) > 0 ? 1 : 0);
+ 
 diff --git a/src/menusys.c b/src/menusys.c
 index 887362e..09a591c 100644
 --- a/src/menusys.c
@@ -349,7 +523,7 @@ index 887362e..09a591c 100644
          } else if (menuID == GAME_PADEMU_SETTINGS) {
              guiGameShowPadEmuConfig(0);
 diff --git a/src/opl.c b/src/opl.c
-index 1efb932..303b0ca 100644
+index 1efb932..588511b 100644
 --- a/src/opl.c
 +++ b/src/opl.c
 @@ -840,6 +840,13 @@ static int tryAlternateDevice(int types)
@@ -375,11 +549,178 @@ index 1efb932..303b0ca 100644
      gHDDStartMode = START_MODE_DISABLED;
      gETHStartMode = START_MODE_DISABLED;
      gAPPStartMode = START_MODE_DISABLED;
+@@ -1874,9 +1881,9 @@ static void miniInit(int mode)
+         bdmInitSemaphore();
+ 
+         // Force load iLink & mx4sio modules.. we aren't using the gui so this is fine.
+-        gEnableILK = 1; // iLink will break pcsx2 however.
+-        gEnableMX4SIO = 1;
+-        gEnableBdmHDD = 1;
++        gEnableILK = 0; // OPL for Prism: no iLink, MX4SIO or PS2 hard disk on a PS3 (iLink hangs PCSX2)
++        gEnableMX4SIO = 0;
++        gEnableBdmHDD = 0;
+         bdmLoadModules();
+ 
+     } else if (mode == HDD_MODE) {
+@@ -1888,7 +1895,7 @@ static void miniInit(int mode)
+ 
+     ret = configReadMulti(CONFIG_ALL);
+     if (CONFIG_ALL & CONFIG_OPL) {
+-        if (!(ret & CONFIG_OPL)) {
++        if (!(ret & CONFIG_OPL) && sysCheckMC() < 0) { // OPL for Prism: no BDM / PS2 hard disk search on a PS3
+             if (mode == BDM_MODE)
+                 ret = checkLoadConfigBDM(CONFIG_ALL);
+             else if (mode == HDD_MODE)
+@@ -2028,6 +2035,117 @@ static void autoLaunchBDMGame(char *argv[])
+     bdmLaunchGame(NULL, -1, configSet);
+ }
+ 
++// OPL for Prism: the game named in the disc's marker (launch= and startup=); 0 if none
++static int prismReadMarker(char *name, int nlen, char *startup, int slen)
++{
++    static u8 buf[2048] __attribute__((aligned(64)));
++    sceCdRMode mode = {0, SCECdSpinNom, SCECdSecS2048, 0};
++    char *p, *e;
++
++    name[0] = startup[0] = '\0';
++    if (!sceCdRead(15, 1, buf, &mode))
++        return 0;
++    sceCdSync(0);
++    if (memcmp(buf, "PRISMLR1\n", 9) != 0)
++        return 0;
++    buf[511] = '\0'; // the marker is 512 bytes
++    if (!strstr((char *)buf, "mode=opl"))
++        return 0;
++    for (p = (char *)buf; *p; p = e) {
++        for (e = p; *e && *e != '\n'; e++)
++            ;
++        if (*e)
++            *e++ = '\0';
++        if (!strncmp(p, "launch=", 7))
++            snprintf(name, nlen, "%s", p + 7);
++        else if (!strncmp(p, "startup=", 8))
++            snprintf(startup, slen, "%s", p + 8);
++    }
++    return name[0] && startup[0];
++}
++
++#include <sys/stat.h>
++
++// OPL for Prism: start <name> (<id>) from the Prism card with its saved settings and no OPL screen. Returns only
++// when the game is not on the card and this ELF could not start again into its menu.
++// OPL for Prism: wait ms milliseconds on the EE's Count register (294.912 MHz)
++static void prismWaitMs(int ms)
++{
++    u32 t0, t;
++
++    __asm__ __volatile__("mfc0 %0, $9" : "=r"(t0));
++    do
++        __asm__ __volatile__("mfc0 %0, $9" : "=r"(t));
++    while ((u32)(t - t0) < (u32)ms * 294912u);
++}
++
++static void prismLaunchHeadless(const char *name, const char *startup, char *self)
++{
++    static const char *dirs[4] = {"PS2PRISM", "PS2ISO", "DVD", "CD"};
++    char path[256], drv[8];
++    struct stat st;
++    int i, d = 0, dir, idx = 0, found = -1, tries, seen = 0;
++    config_set_t *configSet;
++
++    printf("OPL for Prism: headless start of %s (%s)\n", name, startup);
++    miniInit(BDM_MODE);
++    // the card's partitions mount at prism_bd's start, one after another: poll every 50 ms until the game is
++    // found, up to 5 s (11-29 console trace: OPL's fixed delay(8) here was 2.4 s of every start)
++    for (tries = 0; tries < 100 && found < 0; tries++) {
++        for (i = 0; i <= 4 && found < 0; i++) {
++            snprintf(path, sizeof(path), "mass%d:/", i);
++            dir = fileXioDopen(path);
++            if (dir < 0)
++                continue;
++            memset(drv, 0, sizeof(drv));
++            fileXioIoctl2(dir, USBMASS_IOCTL_GET_DRIVERNAME, NULL, 0, drv, sizeof(drv) - 1);
++            fileXioIoctl2(dir, USBMASS_IOCTL_GET_DEVICE_NUMBER, NULL, 0, &idx, sizeof(idx));
++            fileXioDclose(dir);
++            if (strcmp(drv, "prs") != 0)
++                continue;
++            seen = 1;
++            for (d = 0; d < 8; d++) { // G12 (11-30): <name>.iso in the four folders, then <name>.bin (a raw CD)
++                snprintf(path, sizeof(path), "mass%d:%s/%s%s", i, dirs[d % 4], name, d < 4 ? ".iso" : ".bin");
++                if (stat(path, &st) == 0) {
++                    found = i;
++                    break;
++                }
++            }
++        }
++        if (found >= 0)
++            break;
++        prismWaitMs(50);
++    }
++    if (found < 0) {
++        printf("OPL for Prism: %s is not on the Prism card: OPL's menu instead\n", name);
++        if (self) {
++            char *args[1] = {"prism-menu"};
++            LoadExecPS2(self, 1, args);
++        }
++        return;
++    }
++    gAutoLaunchBDMGame = malloc(sizeof(base_game_info_t));
++    memset(gAutoLaunchBDMGame, 0, sizeof(base_game_info_t));
++    snprintf(gAutoLaunchBDMGame->name, sizeof(gAutoLaunchBDMGame->name), "%s", name);
++    snprintf(gAutoLaunchBDMGame->extension, sizeof(gAutoLaunchBDMGame->extension), d < 4 ? ".iso" : ".bin");
++    snprintf(gAutoLaunchBDMGame->startup, sizeof(gAutoLaunchBDMGame->startup), "%s", startup);
++    gAutoLaunchBDMGame->media = (d % 4 == 3 || d >= 4) ? SCECdPS2CD : SCECdPS2DVD; // a .bin is a CD
++    gAutoLaunchBDMGame->format = GAME_FORMAT_ISO;
++    gAutoLaunchBDMGame->parts = 1;
++    gAutoLaunchBDMGame->sizeMB = st.st_size >> 20;
++    gAutoLaunchDeviceData = malloc(sizeof(bdm_device_data_t));
++    memset(gAutoLaunchDeviceData, 0, sizeof(bdm_device_data_t));
++    snprintf(gAutoLaunchDeviceData->bdmDriver, sizeof(gAutoLaunchDeviceData->bdmDriver), "prs");
++    gAutoLaunchDeviceData->massDeviceIndex = idx;
++    gAutoLaunchDeviceData->bdmDeviceType = BDM_TYPE_PRISM;
++    snprintf(gAutoLaunchDeviceData->bdmPrefix, sizeof(gAutoLaunchDeviceData->bdmPrefix), "mass%d:", found);
++    snprintf(path, sizeof(path), "%s/PRISMCFG/%s.cfg", gBaseMCDir, startup);
++    configSet = configAlloc(0, NULL, path);
++    configRead(configSet);
++    printf("OPL for Prism: %s%s is in mass%d:%s; its settings: %s\n", name, gAutoLaunchBDMGame->extension, found, dirs[d % 4], path);
++    bdmLaunchGame(NULL, -1, configSet);
++}
++
+ // --------------------- Main --------------------
+ int main(int argc, char *argv[])
+ {
+@@ -2044,6 +2162,16 @@ int main(int argc, char *argv[])
+     reset();
+     ResetDeckardXParams();
+ 
++    // OPL for Prism: a headless start, asked for by the Prism menu (arguments) or by Prism's PS3 app (the marker)
++    {
++        char pname[64], pid[16];
++
++        if (argc == 4 && !strcmp(argv[1], "prism-launch"))
++            prismLaunchHeadless(argv[2], argv[3], argv[0]);
++        else if (!(argc >= 2 && !strcmp(argv[1], "prism-menu")) && prismReadMarker(pname, sizeof(pname), pid, sizeof(pid)))
++            prismLaunchHeadless(pname, pid, argc > 0 ? argv[0] : NULL);
++    }
++
+     if (argc >= 5) {
+         /* argv[0] boot path
+            argv[1] game->startup
 diff --git a/src/supportbase.c b/src/supportbase.c
-index ab10f36..8dca7ca 100644
+index ab10f36..d8d40e9 100644
 --- a/src/supportbase.c
 +++ b/src/supportbase.c
-@@ -187,8 +187,12 @@ static void freeISOGameListCache(struct game_cache_list *cache)
+@@ -65,7 +65,8 @@ int isValidIsoName(char *name, int *pNameLen)
+ 
+     // Minimum is 17 char, GameID (11) + "." (1) + filename (1 min.) + ".iso" (4)
+     int size = strlen(name);
+-    if (strcasecmp(&name[size - 4], ".iso") == 0 || strcasecmp(&name[size - 4], ".zso") == 0) {
++    if (strcasecmp(&name[size - 4], ".iso") == 0 || strcasecmp(&name[size - 4], ".zso") == 0 ||
++        strcasecmp(&name[size - 4], ".bin") == 0) { // OPL for Prism (G12): a raw CD image too
+         if ((size >= 17) && (name[4] == '_') && (name[8] == '.') && (name[11] == '.')) {
+             *pNameLen = size - 16;
+             return GAME_FORMAT_OLD_ISO;
+@@ -187,8 +188,12 @@ static void freeISOGameListCache(struct game_cache_list *cache)
      }
  }
  
@@ -392,7 +733,16 @@ index ab10f36..8dca7ca 100644
      char filename[256];
      FILE *file;
      const struct game_list_t *game;
-@@ -393,6 +397,21 @@ int sbReadList(base_game_info_t **list, const char *prefix, int *fsize, int *gam
+@@ -351,6 +356,8 @@ static int scanForISO(char *path, char type, struct game_list_t **glist)
+ 
+             game->parts = 1;
+             game->media = type;
++            if (!strcasecmp(game->extension, ".bin"))
++                game->media = SCECdPS2CD; // OPL for Prism (G12): a raw .bin is a CD, whatever its folder
+             game->format = format;
+             game->sizeMB = 0;
+ 
+@@ -393,6 +400,21 @@ int sbReadList(base_game_info_t **list, const char *prefix, int *fsize, int *gam
          count = count < 0 ? result : count + result;
      }
  
@@ -414,7 +764,52 @@ index ab10f36..8dca7ca 100644
      // count and process games in ul.cfg
      snprintf(path, sizeof(path), "%sul.cfg", prefix);
      fd = openFile(path, O_RDONLY);
-@@ -719,6 +738,25 @@ void sbRebuildULCfg(base_game_info_t **list, const char *prefix, int gamecount,
+@@ -494,6 +516,19 @@ static int ProbeZISO(int fd)
+     }
+ }
+ 
++// OPL for Prism (G12): the first 16 bytes of a raw CD image: sync (00 FF x10 00), MSF 00:02:00, mode 1 or 2
++int sbIsRawCd(const u8 *s)
++{
++    int i;
++
++    if (s[0] || s[11] || s[12] || s[13] != 2 || s[14] || (s[15] != 1 && s[15] != 2))
++        return 0;
++    for (i = 1; i < 11; i++)
++        if (s[i] != 0xff)
++            return 0;
++    return 1;
++}
++
+ u32 sbGetISO9660MaxLBA(const char *path)
+ {
+     u32 maxLBA;
+@@ -533,6 +568,13 @@ u32 sbGetMediaLsnCount(const char *path, u64 totalBytes)
+         close(fd);
+     }
+ 
++    if (lsnCount == 0 && (fd = open(path, O_RDONLY, 0666)) >= 0) { // OPL for Prism (G12): a raw CD image
++        u8 s[16];
++
++        if (read(fd, s, 16) == 16 && sbIsRawCd(s))
++            lsnCount = (u32)(totalBytes / 2352);
++        close(fd);
++    }
+     if (lsnCount == 0)
+         lsnCount = (u32)(totalBytes / 2048);
+ 
+@@ -576,7 +618,9 @@ int sbPrepare(base_game_info_t *game, config_set_t *configSet, int size_cdvdman,
+     struct cdvdman_settings_common *settings;
+ 
+     int compatmask = 0;
+-    configGetInt(configSet, CONFIG_ITEM_COMPAT, &compatmask);
++    if (!configGetInt(configSet, CONFIG_ITEM_COMPAT, &compatmask) && configSet->filename &&
++        strstr(configSet->filename, "/PRISMCFG/"))
++        compatmask = COMPAT_MODE_6; // OPL for Prism (G12): IGR off by default on the Prism cards
+ 
+     char gameid[5];
+     configGetDiscIDBinary(configSet, gameid);
+@@ -719,6 +763,25 @@ void sbRebuildULCfg(base_game_info_t **list, const char *prefix, int gamecount,
      }
  }
  
@@ -440,7 +835,7 @@ index ab10f36..8dca7ca 100644
  static void sbCreatePath_name(const base_game_info_t *game, char *path, const char *prefix, const char *sep, int part, const char *game_name)
  {
      switch (game->format) {
-@@ -726,10 +764,10 @@ static void sbCreatePath_name(const base_game_info_t *game, char *path, const ch
+@@ -726,10 +789,10 @@ static void sbCreatePath_name(const base_game_info_t *game, char *path, const ch
              snprintf(path, 256, "%sul.%08X.%s.%02x", prefix, USBA_crc32(game_name), game->startup, part);
              break;
          case GAME_FORMAT_ISO:
@@ -453,7 +848,7 @@ index ab10f36..8dca7ca 100644
              break;
      }
  }
-@@ -774,12 +812,17 @@ void sbRename(base_game_info_t **list, const char *prefix, const char *sep, int
+@@ -774,12 +837,17 @@ void sbRename(base_game_info_t **list, const char *prefix, const char *sep, int
      }
  }
  
@@ -472,7 +867,7 @@ index ab10f36..8dca7ca 100644
      config_set_t *config = configAlloc(0, NULL, path);
      configRead(config); // Does not matter if the config file could be loaded or not.
  
-@@ -788,12 +831,12 @@ config_set_t *sbPopulateConfig(base_game_info_t *game, const char *prefix, const
+@@ -788,12 +856,12 @@ config_set_t *sbPopulateConfig(base_game_info_t *game, const char *prefix, const
          char gamepath[256];
  
          if (game->format == GAME_FORMAT_ISO) {
@@ -487,6 +882,16 @@ index ab10f36..8dca7ca 100644
  
              if (stat(gamepath, &st) == 0)
                  game->sizeMB = st.st_size >> 20;
+@@ -865,7 +933,8 @@ int sbLoadCheats(const char *path, const char *file, config_set_t *configSet)
+             LOG("Cheats found\n");
+             if (cheatMode == 1) {
+                 cheatConfigLoadSelections(configSet);
+-                guiManageCheats(configSet);
++                if (gAutoLaunchBDMGame == NULL) // OPL for Prism: no screen in a headless start
++                    guiManageCheats(configSet);
+             }
+         }
+     }
 diff --git a/src/system.c b/src/system.c
 index 215ebde..aa51b7b 100644
 --- a/src/system.c

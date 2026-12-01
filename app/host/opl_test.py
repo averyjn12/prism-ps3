@@ -24,9 +24,9 @@ SRC = os.path.normpath(os.path.join(HERE, "..", "src"))
 if "--src" in sys.argv:
     SRC = os.path.abspath(sys.argv[sys.argv.index("--src") + 1])
 APP = os.path.dirname(SRC) if "--src" in sys.argv else os.path.normpath(os.path.join(HERE, ".."))
-SHIP = os.path.join(LR, "opl", "carrier", "out", "release_086")
-# 0.86.1: the CECHA / CECHB helper is opl3f from release_087_a01 (SHIPSET_087_A01.md); the rest stays release_086
-SHIP_A01 = os.path.join(LR, "opl", "carrier", "out", "release_087_a01")
+# 0.87 (G12): the OPL owner's ship set release_087 (SHIPSET_087.md): both helpers and the carrier, one SHA256SUMS
+SHIP = os.path.join(LR, "opl", "carrier", "out", "release_087")
+SUPERSEDED = ("g5", "hw", "3e_g5", "3e_hw", "3f_hw")	# opl3c (11-28), opl3e (0.86), opl3f A01 (0.86.1): never shipped again
 PINS = os.path.join(LR, "out")
 W = os.environ.get("OPL_W", "/tmp/prism_opl_test")
 os.makedirs(W, exist_ok=True)
@@ -70,9 +70,9 @@ def body(text, head):
 
 
 # ---------------------------------------------------------------- inputs (a missing input is never a pass)
-GX, HW, ISO = os.path.join(SHIP, "lr_opl_3e_g5.bin"), os.path.join(SHIP_A01, "lr_opl_3f_hw.bin"), os.path.join(SHIP, "Prism OPL.iso")
-for p in (GX, HW, ISO, os.path.join(SHIP, "SHA256SUMS"), os.path.join(SHIP_A01, "SHA256SUMS")) + tuple(os.path.join(PINS, f) for f in
-          ("lr_opl_3e_g5.tested", "lr_opl_3f_hw.tested", "lr_opl_3e_hw.tested", "lr_opl_g5.tested", "lr_opl_hw.tested")):
+GX, HW, ISO = os.path.join(SHIP, "lr_opl_4n_g5.bin"), os.path.join(SHIP, "lr_opl_4_hw.bin"), os.path.join(SHIP, "Prism OPL.iso")
+for p in (GX, HW, ISO, os.path.join(SHIP, "SHA256SUMS")) + tuple(os.path.join(PINS, "lr_opl_%s.tested" % k) for k in
+                                                                 ("4n_g5", "4_hw") + SUPERSEDED):
     if not os.path.exists(p):
         broken("%s is missing" % p)
 for f in ("opl.c", "opl_core.c", "opl_core.h", "games.c", "main.c", "ps2cap.c"):
@@ -98,9 +98,26 @@ check("games.c: the card scan (scan_ps2) leaves the carrier out", sp is not None
 check("games.c: the hard-disk / USB PS2ISO scan (scan_fs_ps2) leaves the carrier out by name, and by its marker as before",
       sf is not None and re.search(r"if \(opl_is_carrier\(g->path\) \|\|[^\n]*has_marker\(g->path\)\)\s*continue;", sf) is not None,
       "not both tests")
-m = re.search(r"n_games\[P_PS2\] = opl_add_entries\(games\[P_PS2\], n_games\[P_PS2\], MAX_GAMES, opl_emu_offered\(\), OPL_ISO_SIZE\);", gs or "")
-check("games.c: the OPL entries are added after every PS2 scan, for this console's OPL only",
-      gs is not None and m is not None and gs.find("scan_fs_ps2(p, (int)i);") < m.start(), "not after the scans, or not opl_emu_offered()")
+m = re.search(r"n_games\[P_PS2\] = opl_add_entry\(games\[P_PS2\], n_games\[P_PS2\], MAX_GAMES, opl_emu_offered\(\), OPL_ISO_SIZE, opl_lun\);", gs or "")
+check("games.c: the ONE OPL entry is added after every PS2 scan, for this console's OPL only, with the scan's opl_lun",
+      gs is not None and m is not None and gs.find("scan_fs_ps2(p, (int)i);") < m.start() and gs.find("scan_ps2();") < m.start(),
+      "not after the scans, or not opl_emu_offered() / opl_lun")
+# 0.87 (G12): opl_lun is the FIRST card read that holds a file OPL lists, found with OPL's own rule over OPL's folders
+oh_ = body(gc, "static int opl_card_holds_game(int d, FILE *lg)")
+check("games.c: opl_card_holds_game lists OPL's folders (lr_fs_list_opl), leaves the carrier out, and judges each file with "
+      "opl_file_listed through the card reader",
+      oh_ is not None and "lr_fs_list_opl()" in oh_ and re.search(r"if \(opl_is_carrier\(nm\) \|\| lr_fs_cat_open\(\(u32\)k, &size, 1\)\)\s*continue;", oh_)
+      is not None and "hit = opl_file_listed(nm, NULL, rd_card);" in oh_ and "lr_fs_list()" not in oh_, "not so")
+reset = sp.find("opl_lun = -1;") if sp else -1
+call = re.search(r"if \(opl_lun < 0 && opl_card_holds_game\(d, lg\)\)\s*opl_lun = d;", sp or "")
+det_ = sp.find("fsport_detach();", call.start()) if call else -1
+check("games.c: scan_ps2 clears opl_lun first, then per card read, AFTER that card's games and before it is let go, takes the "
+      "first card holding an OPL game",
+      sp is not None and 0 <= reset < sp.find("for (d = 0; d < 3; d++)") and call is not None and sp.find("n = lr_fs_list();") < call.start()
+      and sp.find("n_games[P_PS2]++;") < call.start() and det_ > call.start() and sp.count("opl_card_holds_game") == 1, "not so")
+check("games.c: no 0.86 per-card OPL entries are left (opl_add_entries)", "opl_add_entries" not in gc
+      and "opl_add_entries" not in rd(os.path.join(SRC, "opl_core.h")) and "opl_add_entries" not in rd(os.path.join(SRC, "opl_core.c")),
+      "still there")
 
 mc = rd(os.path.join(SRC, "main.c"))
 st = body(mc, "static int start(const game_t *g)")
@@ -116,23 +133,22 @@ check("main.c: start_opl() asks ps2_ready() (the PS2 setup) and shows ps2cap's m
       so is not None and "ps2_ready(why, sizeof why)" in so and re.search(r"r == PS2CAP_NOT_SENT\)\s*\{\s*ui_say\(PS2CAP_MSG\);", so) is not None,
       "not so")
 
-pins = {k: open(os.path.join(PINS, "lr_opl_%s.tested" % k)).read().strip() for k in ("3e_g5", "3f_hw", "3e_hw", "g5", "hw")}
+pins = {k: open(os.path.join(PINS, "lr_opl_%s.tested" % k)).read().strip() for k in ("4n_g5", "4_hw") + SUPERSEDED}
 oc = rd(os.path.join(SRC, "opl_core.c"))
 oh = rd(os.path.join(SRC, "opl_core.h"))
 sums = {ln.split(None, 1)[1].strip().lstrip("*"): ln.split()[0] for ln in open(os.path.join(SHIP, "SHA256SUMS")) if ln.strip()}
-sums_a01 = {ln.split(None, 1)[1].strip().lstrip("*"): ln.split()[0] for ln in open(os.path.join(SHIP_A01, "SHA256SUMS")) if ln.strip()}
 sha = {p: hashlib.sha256(open(p, "rb").read()).hexdigest() for p in (GX, HW, ISO)}
-check("pins: opl_core.c holds lr/out/lr_opl_3e_g5.tested and lr_opl_3f_hw.tested, and they are the ship sets' files",
-      '"%s"' % pins["3e_g5"] in oc and '"%s"' % pins["3f_hw"] in oc and sha[GX] == pins["3e_g5"] == sums.get("lr_opl_3e_g5.bin")
-      and sha[HW] == pins["3f_hw"] == sums_a01.get("lr_opl_3f_hw.bin"), "a pin differs")
-check("pins: never the superseded 0.86 CECHA / CECHB helper (lr_opl_3e_hw.tested: no games, no Bluetooth on the A01)",
-      pins["3e_hw"] not in oc and pins["3e_hw"] not in oh and pins["3e_hw"] != pins["3f_hw"], "the opl3e A01 pin")
-check("pins: never the superseded opl3c pair (lr_opl_g5.tested, lr_opl_hw.tested)",
-      pins["g5"] not in oc and pins["hw"] not in oc and pins["g5"] not in oh and pins["hw"] not in oh and pins["g5"] != pins["3e_g5"], "an opl3c pin")
+check("pins: opl_core.c holds lr/out/lr_opl_4n_g5.tested and lr_opl_4_hw.tested (G12), and they are the ship set's files",
+      '"%s"' % pins["4n_g5"] in oc and '"%s"' % pins["4_hw"] in oc and sha[GX] == pins["4n_g5"] == sums.get("lr_opl_4n_g5.bin")
+      and sha[HW] == pins["4_hw"] == sums.get("lr_opl_4_hw.bin") and sha[GX].startswith("37af2057") and sha[HW].startswith("dd6e20b1"),
+      "a pin differs")
+_sup = [k for k in SUPERSEDED if pins[k] in oc or pins[k] in oh or pins[k] in (pins["4n_g5"], pins["4_hw"])]
+check("pins: no superseded OPL helper (opl3c 11-28, opl3e 0.86, opl3f A01 0.86.1) is pinned or equal to a shipped one",
+      not _sup, "superseded: " + ", ".join(_sup))
 mi = re.search(r'#define OPL_ISO_SHA\s+"([0-9a-f]{64})"', oh)
 ms = re.search(r"#define OPL_ISO_SIZE\s+(\d+)ULL", oh)
-check("pins: opl_core.h's carrier sha256 and size are the ship set's Prism OPL.iso (61cdc7d2...)",
-      mi is not None and ms is not None and mi.group(1) == sha[ISO] == sums.get("Prism OPL.iso") and sha[ISO].startswith("61cdc7d2")
+check("pins: opl_core.h's carrier sha256 and size are the ship set's Prism OPL.iso (the G12 carrier, d0046528...)",
+      mi is not None and ms is not None and mi.group(1) == sha[ISO] == sums.get("Prism OPL.iso") and sha[ISO].startswith("d0046528")
       and int(ms.group(1)) == os.path.getsize(ISO), "differs")
 iso = open(ISO, "rb")
 iso.seek(0x7800)
@@ -141,9 +157,11 @@ iso.close()
 check("carrier: its marker at 0x7800 is PRISMLR1 mode=opl (games.c has_marker leaves it out, as Prism Launcher.iso) with no lun= of its own",
       mark.startswith(b"PRISMLR1\nmode=opl\n") and b"lun=" not in mark, "not that marker")
 bt = rd(bs) if os.path.exists(bs) else ""
-check("build_app.sh: packages both OPL helpers and the carrier from the ship set, pinned, and refuses the opl3c pair",
-      "lr_opl_${V}_$T.tested" in bt and 'lr_opl_$T.tested' in bt and 'lr_opl_3e_$T.tested' in bt and 'echo "lr_opl_${V}_$T: that is a superseded build: refused"' in bt
-      and '"g5:gx:3e:$OPL_SHIP" "hw:hw:3f:$OPL_SHIP_A01"' in bt and "release_087_a01" in bt and "61cdc7d2" in bt
+check("build_app.sh: packages both G12 OPL helpers and the carrier from release_087, pinned by lr/out and the ship set's "
+      "SHA256SUMS, and refuses every superseded helper",
+      "lr_opl_${V}_$T.tested" in bt and 'SUPERS="lr_opl_$T lr_opl_3e_$T"' in bt and 'SUPERS="$SUPERS lr_opl_3f_hw"' in bt
+      and 'echo "lr_opl_${V}_$T: that is a superseded build ($s): refused"' in bt and 'for k in "g5:gx:4n" "hw:hw:4"; do' in bt
+      and "opl/carrier/out/release_087}" in bt and "d00465287d898c2c" in bt and 'grep -q "^$HAVE_O .*lr_opl_${V}_$T.bin" "$OPL_SHIP/SHA256SUMS"' in bt
       and '"$B/pkg/USRDIR/setup/opl.iso"' in bt and '"$B/pkg/USRDIR/setup/prism_opl_$D.bin"' in bt, "not so")
 # 0.86.1: the A01 card-game helper is lr_hw5c (the BT wait), pinned by its .tested, and 0.86's lr_hw5a (04150d18) refused
 _a01 = PINS	# lr/out, also when --src runs a copy
@@ -168,12 +186,13 @@ def cc(args):
 
 
 warn = ""
-for f in ("opl_core.c", "ps2cap_core.c", "sha256.c"):
+for f in ("opl_core.c", "ps2cap_core.c", "sha256.c", "discid.c"):	# 0.87: discid.c (opl_file_listed reads SYSTEM.CNF)
     warn += cc(["-c", os.path.join(SRC, f), "-o", os.path.join(W, f[:-2] + ".o")])
 for f in ("opl.c", "ps2cap.c"):
     warn += cc(["-Dfopen=fake_fopen", "-c", os.path.join(SRC, f), "-o", os.path.join(W, f[:-2] + ".o")])
-cc([os.path.join(HERE, "opl_test.c")] + [os.path.join(W, f + ".o") for f in ("opl", "opl_core", "ps2cap", "ps2cap_core", "sha256")] + ["-o", H])
-check("opl.c and opl_core.c build with -Wall -Wextra and no warning", not re.search(r"(opl|opl_core)\.c:\d+:\d+: warning", warn),
+cc([os.path.join(HERE, "opl_test.c")] + [os.path.join(W, f + ".o") for f in ("opl", "opl_core", "ps2cap", "ps2cap_core", "sha256", "discid")]
+   + ["-o", H])
+check("opl.c, opl_core.c and discid.c build with -Wall -Wextra and no warning", not re.search(r"(opl|opl_core|discid)\.c:\d+:\d+: warning", warn),
       warn[-600:])
 r = subprocess.run([H, "--gx", GX, "--hw", HW, "--iso", ISO], capture_output=True, text=True, timeout=300)
 out = r.stdout.split("\n")

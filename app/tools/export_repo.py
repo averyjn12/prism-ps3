@@ -140,13 +140,13 @@ OPL_PUBLIC = ("opl/README.md", "opl/LICENSE_OPL_AFL-3.0.txt",
               # its build includes this file, and AFL-3.0 asks for the whole source)
               "opl/prism_bd_ig/Makefile", "opl/prism_bd_ig/imports.lst", "opl/prism_bd_ig/irx_imports.h",
               "opl/build_opl_prism.sh", "opl/carrier/mk_prism_opl_iso.py")
-OPL_DIFF_FROM = "opl/carrier/out/release_086/opl_prism.diff"
+OPL_DIFF_FROM = "opl/carrier/out/release_087/opl_prism.diff"	# 0.87: the G12 ship set (SHIPSET_087.md section 8)
 OPL_DIFF_TO = "opl/opl_patch/opl_prism.diff"
 for f in OPL_PUBLIC:
     copy_file(f)
     count += 1
 _sums = {}
-for _ln in open(os.path.join(lr, "opl", "carrier", "out", "release_086", "SHA256SUMS")):
+for _ln in open(os.path.join(lr, "opl", "carrier", "out", "release_087", "SHA256SUMS")):
     if _ln.strip():
         _sums[_ln.split(None, 1)[1].strip().lstrip("*")] = _ln.split()[0]
 import hashlib	# noqa: E402
@@ -154,7 +154,7 @@ if hashlib.sha256(open(os.path.join(lr, OPL_DIFF_FROM), "rb").read()).hexdigest(
     sys.exit("the ship set's opl_prism.diff is not the one its SHA256SUMS names")
 copy_file(OPL_DIFF_FROM, OPL_DIFF_TO)
 count += 1
-OPL_PATCHER_FROM = "opl/carrier/out/release_086/apply_prism.py"
+OPL_PATCHER_FROM = "opl/carrier/out/release_087/apply_prism.py"
 OPL_PATCHER_TO = "opl/opl_patch/apply_prism.py"
 if hashlib.sha256(open(os.path.join(lr, OPL_PATCHER_FROM), "rb").read()).hexdigest() != _sums.get("apply_prism.py"):
     sys.exit("the ship set's apply_prism.py is not the one its SHA256SUMS names")
@@ -211,6 +211,9 @@ for root, dirs, files in os.walk(repo):
         new = raw
         for a, b in SWAPS:
             new = new.replace(a.encode(), b.encode())
+        # 0.87: a working session's name ("<part>-cf" and the like) carries part of the owner's name; notes and comments
+        # name them (12-01: the lr_fs_list_opl comment in the frozen tree). The published copy says "a session".
+        new = re.sub(("\\b" + PARTS[1] + "-[0-9a-f]{2}\\b").encode(), b"a session", new)
         if new != raw:
             open(p, "wb").write(new)
             swapped += 1

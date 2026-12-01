@@ -20,6 +20,9 @@ int lr_fs_cat_where(u32 i, int *exfat, u32 *part);	/* lr_fs.c, LR_APP (v0.73) */
 #include "cardcheck.h"	/* v0.65 */
 #include "exfat_card.h"	/* v0.82: the card's exFAT PS3ISO folder */
 #include "opl.h"	/* 0.86: OPL for Prism's entries; its carrier is never listed */
+#include "usbps2.h"	/* 0.87: PS2 games on a USB drive: PS2ISO, DVD, CD; FAT32 and exFAT */
+int lr_fs_open_exfat(const char *path, u64 *size);	/* lr_fs.c, LR_APP (1.00) */
+int lr_fs_list_opl(void);	/* lr_fs.c, LR_APP (0.87): CD / DVD / PS2PRISM / PS2ISO, whole .iso / .zso / .bin */
 
 game_t games[N_PLAT][MAX_GAMES];
 int n_games[N_PLAT];
@@ -53,6 +56,35 @@ static int rd_card(void *ctx, unsigned long long off, unsigned char *buf, unsign
 {
 	(void)ctx;
 	return lr_file_read(off, buf, len);
+}
+
+/* 0.87 (G12, Bananafuzzbuddy 12-01): the first card read that holds a game OPL for Prism lists, -1 = none. The one "OPL" entry is
+ * shown only then, and this is its trigger's lun= (opl_core.h opl_add_entry) */
+static int opl_lun = -1;
+
+/* 0.87: does the card attached and mounted now hold a file OPL lists? The card reader lists the files OPL looks at
+ * (lr_fs_list_opl: OPL's folders, whole files, OPL's extensions), and opl_file_listed applies the rest of OPL's rule to
+ * each (the name, the image's SYSTEM.CNF BOOT2 line). Stops at the first. Replaces the catalogue lr_fs_list made. */
+static int opl_card_holds_game(int d, FILE *lg)
+{
+	int n = lr_fs_list_opl(), k, hit = 0;
+
+	for (k = 0; k < n && !hit; k++)
+	{
+		const char *nm = lr_fs_cat_name((u32)k);
+		u64 size = 0;
+
+		if (opl_is_carrier(nm) || lr_fs_cat_open((u32)k, &size, 1))
+			continue;	/* the carrier copied to a card is OPL itself, not a game */
+		hit = opl_file_listed(nm, NULL, rd_card);
+		if (hit && lg)
+			fprintf(lg, "slot %s: OPL lists \"%s\"\n", slot_name(d), nm);
+	}
+	if (lg && n < 0)
+		fprintf(lg, "slot %s: no CD, DVD, PS2PRISM or PS2ISO folder (%d): nothing for OPL\n", slot_name(d), n);
+	else if (lg)
+		fprintf(lg, "slot %s: %d file(s) in OPL's folders, %s\n", slot_name(d), n, hit ? "the OPL entry is shown" : "OPL lists none of them");
+	return hit;
 }
 
 static int rd_stdio(void *ctx, unsigned long long off, unsigned char *buf, unsigned len)
@@ -99,6 +131,7 @@ static void scan_ps2(void)
 	n_games[P_PS2] = 0;
 	card_state = LR_E_NOMEDIUM;
 	card_bad_slot = -1;
+	opl_lun = -1;
 	fsport_log = lg;
 	/* v0.65: first every slot with a card in it: does it give back the card's real bytes (cardcheck.h) */
 	for (d = 0; d < 3; d++)
@@ -188,6 +221,8 @@ static void scan_ps2(void)
 		if (lg)
 			fprintf(lg, "slot %s: %d PS2 game(s)%s%s\n", slot_name(d), n_games[P_PS2] - before, n < 0 ? " (list failed)" : "",
 				card_lun_for(d) >= 0 ? ", the PS2 helper is told this slot's LUN" : "");
+		if (opl_lun < 0 && opl_card_holds_game(d, lg))
+			opl_lun = d;	/* 0.87: after this slot's games, which used lr_fs_list's catalogue */
 		fsport_detach();
 	}
 	if (chosen >= 0)
@@ -308,6 +343,66 @@ static int psxx_cb(void *arg, const char *name, uint64_t size, int is_dir)
 	return 0;
 }
 
+/* 0.87: PS2 images on a USB drive's exFAT volume (PS2ISO, DVD, CD: usbps2.h), kept there: copied to the hard disk by
+ * rip.c (lr_fs_open_exfat), deleted by manage.c (exw_delete). g->where 3 .. 10, g->exfat 1, g->path the GameOS-style
+ * "/dev_usb00N/<folder>/<name>" (nothing mounts it: it names the file). Title ID and kind are read after the listing
+ * (usbps2_ids); until then the folder's guess. A name too long for the path is left out, never cut. */
+typedef struct
+{
+	const char *dir;
+	int port;
+} ps2x_t;
+
+static int ps2x_cb(void *arg, const char *name, uint64_t size, int is_dir)
+{
+	const ps2x_t *x = (const ps2x_t *)arg;
+	char p[sizeof(((game_t *)0)->path)];
+	game_t *g;
+
+	if (n_games[P_PS2] >= MAX_GAMES || usbps2_take(x->port, x->dir, name, size, is_dir, p, sizeof p) || opl_is_carrier(name))
+		return 0;
+	g = &games[P_PS2][n_games[P_PS2]++];
+	memset(g, 0, sizeof(*g));
+	snprintf(g->name, sizeof(g->name), "%s", name);
+	snprintf(g->path, sizeof(g->path), "%s", p);
+	g->size = size;
+	g->where = (u8)(3 + x->port);
+	g->exfat = 1;
+	g->kind = (u8)usbps2_kind_guess(x->dir);
+	return 0;
+}
+
+/* the title ID and disc kind of PS2 games [from, n_games) on USB port `port`'s exFAT volume, as scan_ps2 reads a card's */
+static void usbps2_ids(int port, int from, FILE *lg)
+{
+	int k, r, got = 0;
+
+	if (from >= n_games[P_PS2])
+		return;
+	lr_fs_forget();
+	r = fsport_attach(usb_dev(port));
+	if (r == 0)
+		r = lr_fs_mount();
+	for (k = from; r == 0 && k < n_games[P_PS2]; k++)
+	{
+		game_t *g = &games[P_PS2][k];
+		const char *rel = usbps2_rel(g->path);
+		u64 size = 0;
+		int cd = 0, raw = 0;
+
+		if (!rel || lr_fs_open_exfat(rel, &size) || !size)
+			continue;
+		if (disc_id(NULL, rd_card, g->id, &cd, &raw) == -1 || raw)
+			g->kind = 2;
+		else
+			g->kind = (u8)cd;
+		got++;
+	}
+	if (lg)
+		fprintf(lg, "usb %d: PS2 %d on the exFAT volume, %d read for their IDs (%d)\n", port, n_games[P_PS2] - from, got, r);
+	fsport_detach();
+}
+
 static void scan_ps3_cards(void)
 {
 	static const u64 devs[3] = { ST_DEV_MS, ST_DEV_SD, ST_DEV_CF };
@@ -345,16 +440,31 @@ static void scan_ps3_cards(void)
 		why[0] = 0;
 		if (exc_open(&dv, why, sizeof why) == 0)
 		{
-			int n3 = n_games[P_PS3], np = n_games[P_PSP], n1 = n_games[P_PS1];
+			int n3 = n_games[P_PS3], np = n_games[P_PSP], n1 = n_games[P_PS1], n2 = n_games[P_PS2];
 
 			exw_list(&dv, "PS3ISO", ps3x_cb, &x, why, sizeof why);
 			exw_list(&dv, "PSPISO", pspx_cb, &x, why, sizeof why);	/* v0.82 */
 			exw_list(&dv, "PSXISO", psxx_cb, &x, why, sizeof why);	/* v0.82 / 1.00 */
+			if (d >= 3)
+			{
+				/* 0.87: PS2 games on a USB drive's exFAT volume (a card's are scan_ps2's) */
+				ps2x_t x2;
+				int k;
+
+				x2.port = d - 3;
+				for (k = 0; k < USBPS2_NDIRS; k++)
+				{
+					x2.dir = usbps2_dirs[k];
+					exw_list(&dv, usbps2_dirs[k], ps2x_cb, &x2, why, sizeof why);
+				}
+			}
 			exc_close();
 			if (lg && d >= 3)
-				fprintf(lg, "usb %d (device %llx): %u sectors, exFAT volume: PS3 %d, PSP %d, PS1 %d\n", d - 3,
+				fprintf(lg, "usb %d (device %llx): %u sectors, exFAT volume: PS3 %d, PSP %d, PS1 %d, PS2 %d\n", d - 3,
 					(unsigned long long)card_dev, (unsigned)dv.sectors, n_games[P_PS3] - n3, n_games[P_PSP] - np,
-					n_games[P_PS1] - n1);
+					n_games[P_PS1] - n1, n_games[P_PS2] - n2);
+			if (d >= 3)
+				usbps2_ids(d - 3, n2, lg);	/* 0.87: after exc_close: one reader on the drive at a time */
 		}
 		else if (lg && d >= 3)
 			fprintf(lg, "usb %d (device %llx): %s\n", d - 3, (unsigned long long)card_dev, why[0] ? why : "no exFAT volume");
@@ -721,13 +831,19 @@ void games_scan(void)
 	for (i = 3; i <= 10; i++)
 	{
 		char p[64];
+		int k;
 
-		snprintf(p, sizeof p, "%s/PS2ISO", dev_path[i]);
-		scan_fs_ps2(p, (int)i);		/* v0.78 */
+		/* v0.78 PS2ISO; 0.87 DVD and CD too, OPL's folders (usbps2.h) */
+		for (k = 0; k < USBPS2_NDIRS; k++)
+		{
+			snprintf(p, sizeof p, "%s/%s", dev_path[i], usbps2_dirs[k]);
+			scan_fs_ps2(p, (int)i);
+		}
 	}
-	/* 0.86: OPL for Prism, one entry per card slot with PS2 games (opl_core.h), on a CECHA / CECHB / CECHC / CECHE whose
-	 * package carries OPL. In GAMES_LIST too: the XMB face starts them through the app's request (main.c start_req_read) */
-	n_games[P_PS2] = opl_add_entries(games[P_PS2], n_games[P_PS2], MAX_GAMES, opl_emu_offered(), OPL_ISO_SIZE);
+	/* 0.86: OPL for Prism (opl_core.h), on a CECHA / CECHB / CECHC / CECHE whose package carries OPL. 0.87 (G12, Bananafuzzbuddy
+	 * 12-01): ONE entry, shown when a card read holds a game OPL lists (scan_ps2 opl_card_holds_game). In GAMES_LIST too:
+	 * the XMB face starts it through the app's request (main.c start_req_read) */
+	n_games[P_PS2] = opl_add_entry(games[P_PS2], n_games[P_PS2], MAX_GAMES, opl_emu_offered(), OPL_ISO_SIZE, opl_lun);
 	scan_disc_and_shortcuts();	/* v0.15 */
 }
 

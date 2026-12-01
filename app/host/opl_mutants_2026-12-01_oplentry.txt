@@ -1,0 +1,85 @@
+baseline (unmutated copy): every check passed 
+ 1 KILLED   lists: games.c lists the carrier from a card (1 FAIL line(s))
+      FAIL games.c: the card scan (scan_ps2) leaves the carrier out: no opl_is_carrier test in scan_ps2
+ 2 KILLED   entries: shown with no OPL game (lun -1) (1 FAIL line(s))
+      FAIL entries: no card holding an OPL game (lun -1): no entry, card games or not: an entry
+ 3 KILLED   entries: on netemu too (2 FAIL line(s))
+      FAIL opl.c, opl_core.c and discid.c build with -Wall -Wextra and no warning: /tmp/prism_opl_mut/m/src/opl_core.c: In function ‘opl_add_entry’:
+      FAIL entries: none on netemu or an unread model: an entry
+ 4 KILLED   entries: past the end of a full list (2 FAIL line(s))
+      FAIL opl.c, opl_core.c and discid.c build with -Wall -Wextra and no warning: /tmp/prism_opl_mut/m/src/opl_core.c: In function ‘opl_add_entry’:
+      FAIL entries: a full list gets none: past the end
+ 5 KILLED   entries: 0.86's per-card name (2 FAIL line(s))
+      FAIL entries: a card with an OPL game (lun 1): ONE entry, named "OPL", kind OPL, carrier size, lun 1: not that entry
+      FAIL entries: on a CECHA / CECHB the name is plain "OPL" too (0.86's "untested on CECHA/CECHB" is gone: it ran on one): OPL (SD card)
+ 6 KILLED   entries: 0.86's CECHA/CECHB note back (1 FAIL line(s))
+      FAIL entries: on a CECHA / CECHB the name is plain "OPL" too (0.86's "untested on CECHA/CECHB" is gone: it ran on one): OPL, untested on CECHA/CECHB
+ 7 KILLED   entries: the carrier's own path (27 FAIL line(s))
+      FAIL entries: a card with an OPL game (lun 1): ONE entry, named "OPL", kind OPL, carrier size, lun 1: not that entry
+      FAIL entries: its path is not the carrier's (the face would hand that to webMAN) and is a list field (no tab, no line end): it is
+      FAIL entries: the entry carries the lun it is given (0 Memory Stick, 1 SD, 2 CompactFlash): lun 0: n 1, entry lun -1
+ 8 KILLED   entries: the LUN one off (10 FAIL line(s))
+      FAIL entries: a card with an OPL game (lun 1): ONE entry, named "OPL", kind OPL, carrier size, lun 1: not that entry
+      FAIL entries: the entry carries the lun it is given (0 Memory Stick, 1 SD, 2 CompactFlash): lun 0: n 1, entry lun 1
+      FAIL entries: the entry carries the lun it is given (0 Memory Stick, 1 SD, 2 CompactFlash): lun 1: n 1, entry lun 2
+ 9 KILLED   entries: any game with such a path taken for one (1 FAIL line(s))
+      FAIL entries: a game whose path looks like an entry's is not an entry (kind): taken for one
+10 KILLED   entries: games.c never adds it (1 FAIL line(s))
+      FAIL games.c: the ONE OPL entry is added after every PS2 scan, for this console's OPL only, with the scan's opl_lun: not after the scans, or not opl_e
+11 KILLED   entries: games.c adds it for the SD card always (1 FAIL line(s))
+      FAIL games.c: the ONE OPL entry is added after every PS2 scan, for this console's OPL only, with the scan's opl_lun: not after the scans, or not opl_e
+12 KILLED   games.c: opl_lun not cleared at a new scan (1 FAIL line(s))
+      FAIL games.c: scan_ps2 clears opl_lun first, then per card read, AFTER that card's games and before it is let go, takes the first card holding an OPL 
+13 KILLED   games.c: the LAST card holding a game (1 FAIL line(s))
+      FAIL games.c: scan_ps2 clears opl_lun first, then per card read, AFTER that card's games and before it is let go, takes the first card holding an OPL 
+14 KILLED   games.c: the check before the card's games (their catalogue overwritten) (1 FAIL line(s))
+      FAIL games.c: scan_ps2 clears opl_lun first, then per card read, AFTER that card's games and before it is let go, takes the first card holding an OPL 
+15 KILLED   games.c: judged on the games list (lr_fs_list), not OPL's folders (1 FAIL line(s))
+      FAIL games.c: opl_card_holds_game lists OPL's folders (lr_fs_list_opl), leaves the carrier out, and judges each file with opl_file_listed through the 
+16 KILLED   games.c: every file in OPL's folders counted (no rule) (1 FAIL line(s))
+      FAIL games.c: opl_card_holds_game lists OPL's folders (lr_fs_list_opl), leaves the carrier out, and judges each file with opl_file_listed through the 
+17 KILLED   games.c: the carrier counts as a game (1 FAIL line(s))
+      FAIL games.c: opl_card_holds_game lists OPL's folders (lr_fs_list_opl), leaves the carrier out, and judges each file with opl_file_listed through the 
+18 KILLED   rule: old-format names opened too (1 FAIL line(s))
+      FAIL rule: ... unless its name is old format: listed unopened: skipped
+19 KILLED   rule: .zso not an OPL type (3 FAIL line(s))
+      FAIL rule: names (extension any case, old format = '_' at 4, '.' at 8 and 11, length >= 17; no split part, no other type): "x.Zso" -> 0, wants 2
+      FAIL rule: a 2048-byte image with BOOT2 is listed (.iso, .bin, .zso alike): skipped
+      FAIL rule: a ZISO image is counted on its magic (the app cannot inflate it), for any OPL extension: skipped
+20 KILLED   rule: the name limit 161 (2 FAIL line(s))
+      FAIL rule: ... of 161 is skipped (ISO_GAME_NAME_MAX): listed
+      FAIL rule: ... with 161 is skipped: listed
+21 KILLED   rule: old format by '_' at 4 alone (1 FAIL line(s))
+      FAIL rule: names (extension any case, old format = '_' at 4, '.' at 8 and 11, length >= 17; no split part, no other type): "SLUS_209_46.Bully.iso" -> 
+22 KILLED   rule: the extension's case as written (1 FAIL line(s))
+      FAIL rule: names (extension any case, old format = '_' at 4, '.' at 8 and 11, length >= 17; no split part, no other type): "game.ISO" -> 0, wants 2
+23 KILLED   rule: the BOOT2 key in any case (1 FAIL line(s))
+      FAIL rule: SYSTEM.CNF BOOT2 lines (ps2cnf.c + GetStartupExecName): "boot2 = cdrom0:\SLUS_209.46;1
+24 KILLED   rule: a PS1 BOOT line accepted (6 FAIL line(s))
+      FAIL rule: SYSTEM.CNF BOOT2 lines (ps2cnf.c + GetStartupExecName): "BOOT2 = cdrom0:\SLUS_209.46;1
+      FAIL rule: ... one inside them does: not counted
+      FAIL rule: a 2048-byte image with BOOT2 is listed (.iso, .bin, .zso alike): skipped
+25 KILLED   rule: no ':' needed (1 FAIL line(s))
+      FAIL rule: SYSTEM.CNF BOOT2 lines (ps2cnf.c + GetStartupExecName): "BOOT2 = cdrom0:;1
+26 KILLED   rule: an empty start name allowed (1 FAIL line(s))
+      FAIL rule: SYSTEM.CNF BOOT2 lines (ps2cnf.c + GetStartupExecName): "BOOT2 = cdrom0:;1
+27 KILLED   rule: 1024 bytes of SYSTEM.CNF read (by the fork diff: opl_rule_diff: 39047 cases (2495 the fork crashes on), 1 different)
+      DIFF cnf: fork 0, Prism 1:                                                                                                                         
+28 KILLED   rule: a tab is not white space (1 FAIL line(s))
+      FAIL rule: SYSTEM.CNF BOOT2 lines (ps2cnf.c + GetStartupExecName): "
+29 KILLED   rule: the raw header ignored (2048 always) (2 FAIL line(s))
+      FAIL rule: a raw Mode 2 image (header) with BOOT2 is listed: skipped
+      FAIL rule: a raw Mode 1 image (header) with BOOT2 is listed: skipped
+30 KILLED   rule: raw modes swapped (mode 1 at +24) (5 FAIL line(s))
+      FAIL rule: raw header mode 2 -> data at +24: not 24
+      FAIL rule: raw header mode 1 -> data at +16: not 16
+      FAIL rule: a raw Mode 2 image (header) with BOOT2 is listed: skipped
+31 KILLED   rule: a ZISO image needs a volume (1 FAIL line(s))
+      FAIL rule: a ZISO image is counted on its magic (the app cannot inflate it), for any OPL extension: skipped
+32 KILLED   rule: every layout tried (disc_id's way, not OPL's) (2 FAIL line(s))
+      FAIL rule: raw sectors WITHOUT the header: OPL reads 2048-byte sectors, finds no volume: skipped: listed (the app tried a second layout)
+      FAIL rule: the header's mode picks the one layout read: listed
+33 KILLED   rule: the raw header's sync bytes not checked (1 FAIL line(s))
+      FAIL rule: any header byte wrong (sync, MSF 00 02 00, mode 1 or 2): not raw: byte 1 changed and still a raw header
+planted 33: killed 33, survived 0, broken 0
+exit 0

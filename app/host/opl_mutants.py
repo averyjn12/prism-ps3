@@ -41,10 +41,14 @@ MUTANTS = [
     ("helper: gxemu's installed at the opl3c helper's name", "src/opl_core.c", [('"/dev_hdd0/tmp/prism_opl3e_gx.bin"', '"' + OLD + '"')]),
     ("helper: hwemu's installed at the opl3c helper's name", "src/opl_core.c", [('"/dev_hdd0/tmp/prism_opl3e_hw.bin"', '"' + OLD + '"')]),
     ("helper: both at one name", "src/opl_core.c", [('"/dev_hdd0/tmp/prism_opl3e_hw.bin"', '"/dev_hdd0/tmp/prism_opl3e_gx.bin"')]),
-    ("pin: gxemu's sha256 one digit off", "src/opl_core.c", [('"5ecf33baf7fbe8737a17', '"5ecf33baf7fbe8737a18')]),
+    ("pin: gxemu's sha256 one digit off", "src/opl_core.c", [('"37af2057e0f95b3d6362', '"37af2057e0f95b3d6363')]),
     ("pin: the opl3c gxemu build pinned", "src/opl_core.c",
-     [('"5ecf33baf7fbe8737a1760fdf21196a3d126aee82140d8995a0414c97f416960"', '"fb30390f829ae70b0b641523615b17b8b01f8167ef4e77df5e4188df40e7a453"')]),
-    ("pin: the carrier's sha256 one digit off", "src/opl_core.h", [('"61cdc7d2bf6b976e0e95', '"61cdc7d2bf6b976e0e96')]),
+     [('"37af2057e0f95b3d63629313fe1c70b2c97a2fd00c65f1d4ec2e668f183cda6d"', '"fb30390f829ae70b0b641523615b17b8b01f8167ef4e77df5e4188df40e7a453"')]),
+    ("pin: 0.86's gxemu build (opl3e) pinned", "src/opl_core.c",
+     [('"37af2057e0f95b3d63629313fe1c70b2c97a2fd00c65f1d4ec2e668f183cda6d"', '"5ecf33baf7fbe8737a1760fdf21196a3d126aee82140d8995a0414c97f416960"')]),
+    ("pin: the carrier's sha256 one digit off", "src/opl_core.h", [('"d00465287d898c2c34dc', '"d00465287d898c2c34dd')]),
+    ("pin: 0.86's carrier pinned", "src/opl_core.h",
+     [('"d00465287d898c2c34dcc00723ec2e13641cc602557a588625e62b6fb1a923de"', '"61cdc7d2bf6b976e0e95b63b0407587d108cf16fbb29c913be0c761ae13439f0"')]),
     # the sha check at every start
     ("sha: an installed helper is trusted by its name", "src/opl.c", [("\tif (is_pinned(dst, sha))\n\t\treturn 0;", "\tif (exists(dst))\n\t\treturn 0;")]),
     ("sha: a copy is trusted without a check", "src/opl.c", [("\tif (r == 0 && is_pinned(dst, sha))", "\tif (r == 0)")]),
@@ -59,18 +63,47 @@ MUTANTS = [
     ("lists: any name starting so is the carrier", "src/opl_core.c", [("\treturn !*leaf && !*w;", "\treturn !*w;")]),
     ("lists: games.c lists the carrier from a PS2ISO folder", "src/games.c", [("\t\tif (opl_is_carrier(g->path) || sysFsStat", "\t\tif (sysFsStat")]),
     ("lists: games.c lists the carrier from a card", "src/games.c", [("\t\t\tif (opl_is_carrier(nm))\n\t\t\t\tcontinue;", "\t\t\t(void)0;")]),
-    # the entries
-    ("entries: one per slot, games or not", "src/opl_core.c", [("\t\tif (!has)\n\t\t\tcontinue;", "\t\t(void)has;")]),
-    ("entries: hard-disk games count", "src/opl_core.c", [("if (list[i].where == 1 && list[i].slot == s", "if (list[i].slot == s")]),
-    ("entries: a disc shortcut counts", "src/opl_core.c", [("list[i].slot == s && list[i].kind < 4)", "list[i].slot == s)")]),
-    ("entries: on netemu too", "src/opl_core.c", [("\tif (emu != OPL_GX && emu != OPL_HW)\n\t\treturn n;", "\t(void)0;")]),
-    ("entries: no CECHA/CECHB note", "src/opl_core.c", [('emu == OPL_HW ? ", untested on CECHA/CECHB" : ""', '""')]),
-    ("entries: the carrier's own path", "src/opl_core.c", [("snprintf(g->path, sizeof g->path, OPL_PATH_FMT, s);", 'snprintf(g->path, sizeof g->path, "%s", OPL_ISO);')]),
-    ("entries: the LUN one off", "src/opl_core.c", [("snprintf(g->path, sizeof g->path, OPL_PATH_FMT, s);", "snprintf(g->path, sizeof g->path, OPL_PATH_FMT, s + 1);")]),
-    ("entries: past the end of a full list", "src/opl_core.c", [("\tfor (s = 0; s < 3 && n < max; s++)", "\tfor (s = 0; s < 3; s++)")]),
+    # the entry (0.87, G12: ONE "OPL", shown when a card holds a game OPL lists)
+    ("entries: shown with no OPL game (lun -1)", "src/opl_core.c", [("(emu != OPL_GX && emu != OPL_HW) || lun < 0 || lun > 2", "(emu != OPL_GX && emu != OPL_HW) || lun > 2")]),
+    ("entries: on netemu too", "src/opl_core.c", [("(emu != OPL_GX && emu != OPL_HW) || lun < 0", "lun < 0")]),
+    ("entries: past the end of a full list", "src/opl_core.c", [("|| lun > 2 || n >= max)", "|| lun > 2)")]),
+    ("entries: 0.86's per-card name", "src/opl_core.c", [('snprintf(g->name, sizeof g->name, "OPL");', 'snprintf(g->name, sizeof g->name, "OPL (SD card)");')]),
+    ("entries: 0.86's CECHA/CECHB note back", "src/opl_core.c",
+     [('snprintf(g->name, sizeof g->name, "OPL");', 'snprintf(g->name, sizeof g->name, "%s", emu == OPL_HW ? "OPL, untested on CECHA/CECHB" : "OPL");')]),
+    ("entries: the carrier's own path", "src/opl_core.c", [("snprintf(g->path, sizeof g->path, OPL_PATH_FMT, lun);", 'snprintf(g->path, sizeof g->path, "%s", OPL_ISO);')]),
+    ("entries: the LUN one off", "src/opl_core.c", [("snprintf(g->path, sizeof g->path, OPL_PATH_FMT, lun);", "snprintf(g->path, sizeof g->path, OPL_PATH_FMT, lun + 1);")]),
     ("entries: any game with such a path taken for one", "src/opl_core.c", [("\tif (g->kind != KIND_OPL || strncmp(p,", "\tif (strncmp(p,")]),
-    ("entries: games.c never adds them", "src/games.c",
-     [("\tn_games[P_PS2] = opl_add_entries(games[P_PS2], n_games[P_PS2], MAX_GAMES, opl_emu_offered(), OPL_ISO_SIZE);", "\t(void)0;")]),
+    ("entries: games.c never adds it", "src/games.c",
+     [("\tn_games[P_PS2] = opl_add_entry(games[P_PS2], n_games[P_PS2], MAX_GAMES, opl_emu_offered(), OPL_ISO_SIZE, opl_lun);", "\t(void)0;")]),
+    ("entries: games.c adds it for the SD card always", "src/games.c", [("OPL_ISO_SIZE, opl_lun);", "OPL_ISO_SIZE, 1);")]),
+    ("games.c: opl_lun not cleared at a new scan", "src/games.c", [("\topl_lun = -1;\n", "")]),
+    ("games.c: the LAST card holding a game", "src/games.c", [("\t\tif (opl_lun < 0 && opl_card_holds_game(d, lg))", "\t\tif (opl_card_holds_game(d, lg))")]),
+    ("games.c: the check before the card's games (their catalogue overwritten)", "src/games.c",
+     [("\t\tif (opl_lun < 0 && opl_card_holds_game(d, lg))\n\t\t\topl_lun = d;\t/* 0.87: after this slot's games, which used lr_fs_list's catalogue */\n", ""),
+      ("\t\tcard_read_mask |= 1 << d;\n\t\tn = lr_fs_list();", "\t\tcard_read_mask |= 1 << d;\n\t\tif (opl_lun < 0 && opl_card_holds_game(d, lg))\n\t\t\topl_lun = d;\n\t\tn = lr_fs_list();")]),
+    ("games.c: judged on the games list (lr_fs_list), not OPL's folders", "src/games.c", [("\tint n = lr_fs_list_opl(), k, hit = 0;", "\tint n = lr_fs_list(), k, hit = 0;")]),
+    ("games.c: every file in OPL's folders counted (no rule)", "src/games.c", [("\t\thit = opl_file_listed(nm, NULL, rd_card);", "\t\thit = 1;")]),
+    ("games.c: the carrier counts as a game", "src/games.c", [("\t\tif (opl_is_carrier(nm) || lr_fs_cat_open(", "\t\tif (lr_fs_cat_open(")]),
+    # the rule (0.87: the fork's isValidIsoName / scanForISO / ps2cnf.c / GetStartupExecName / isofs ProbeZISO)
+    ("rule: old-format names opened too", "src/opl_core.c", [("\tif (f == OPL_FMT_OLD)\n\t\treturn 1;\t/* listed unopened */\n", "")]),
+    ("rule: .zso not an OPL type", "src/opl_core.c", [(' && !ext_is(name + len - 4, ".zso")', "")]),
+    ("rule: the name limit 161", "src/opl_core.h", [("#define OPL_NAME_MAX\t160", "#define OPL_NAME_MAX\t161")]),
+    ("rule: old format by '_' at 4 alone", "src/opl_core.c", [("name[4] == '_' && name[8] == '.' && name[11] == '.'", "name[4] == '_'")]),
+    ("rule: the extension's case as written", "src/opl_core.c", [("\t\tif (lower((unsigned char)x[i]) != e[i])", "\t\tif (x[i] != e[i])")]),
+    ("rule: the BOOT2 key in any case", "src/opl_core.c", [("\t\tif (*p != *key)\n\t\t\treturn NULL;", "\t\tif (lower((unsigned char)*p) != lower((unsigned char)*key))\n\t\t\treturn NULL;")]),
+    ("rule: a PS1 BOOT line accepted", "src/opl_core.c", [('cnf_token(start, end, "BOOT2")', 'cnf_token(start, end, "BOOT")')]),
+    ("rule: no ':' needed", "src/opl_core.c", [("\tfor (p = key; *p != ':'; p++)\n\t\tif (!*p)\n\t\t\treturn 0;\n", "\tp = key - 1;\n")]),
+    ("rule: an empty start name allowed", "src/opl_core.c", [("\treturn *p && *p != ';';", "\treturn 1;")]),
+    ("rule: 1024 bytes of SYSTEM.CNF read", "src/opl_core.c", [("\tint size = n < OPL_CNF_MAX - 1 ? n : OPL_CNF_MAX - 1, i;", "\tint size = n < OPL_CNF_MAX ? n : OPL_CNF_MAX, i;"),
+                                                              ("\tchar b[OPL_CNF_MAX], key", "\tchar b[OPL_CNF_MAX + 1], key")]),
+    ("rule: a tab is not white space", "src/opl_core.c", [("(c >= '\\t' && c <= '\\r')", "(c >= '\\n' && c <= '\\r')")]),
+    ("rule: the raw header ignored (2048 always)", "src/opl_core.c", [("\thdr = opl_raw_hdr(h);", "\thdr = 0;")]),
+    ("rule: raw modes swapped (mode 1 at +24)", "src/opl_core.c", [("\treturn s[15] == 1 ? 16 : 24;", "\treturn s[15] == 1 ? 24 : 16;")]),
+    ("rule: a ZISO image needs a volume", "src/opl_core.c", [('\tif (!memcmp(h, "ZISO", 4))\n\t\treturn 1;', "\t(void)0;")]),
+    ("rule: every layout tried (disc_id's way, not OPL's)", "src/opl_core.c",
+     [("\tn = disc_cnf(ctx, rd, hdr ? 2352 : 2048, hdr, cnf, sizeof cnf);",
+       "\tn = disc_cnf(ctx, rd, 2048, 0, cnf, sizeof cnf);\n\tif (n == -1)\n\t\tn = disc_cnf(ctx, rd, 2352, 24, cnf, sizeof cnf);\n\tif (n == -1)\n\t\tn = disc_cnf(ctx, rd, 2352, 16, cnf, sizeof cnf);\n\t(void)hdr;")]),
+    ("rule: the raw header's sync bytes not checked", "src/opl_core.c", [("\tfor (i = 1; i < 11; i++)\n\t\tif (s[i] != 0xFF)", "\tfor (i = 1; i < 1; i++)\n\t\tif (s[i] != 0xFF)")]),
     ("entries: offered without the files in the package", "src/opl.c",
      [("\treturn h && exists(h->src) && exists(OPL_ISO_SRC) ? h->emu : OPL_NONE;", "\treturn h ? h->emu : OPL_NONE;")]),
     # the start
@@ -112,12 +145,17 @@ MUTANTS = [
      [("\t(void)sysFsUnlink(PS2CAP_TURNOFF);\t/* why: ps2cap_send() */", "\t(void)sysFsUnlink(PS2CAP_TURNOFF);\n\tfile_put(0, 'P');")]),
     # build_app.sh
     ("build_app.sh: the superseded builds not refused", "build_app.sh",
-     [('        if [ "$WANT_O" = "$X" ] || [ "$HAVE_O" = "$X" ]; then echo "lr_opl_${V}_$T: that is a superseded build: refused"; exit 1; fi\n', "")]),
-    # 0.86.1: the A01 helper
-    ("build_app.sh: the A01 helper from release_086 (the 0.86 opl3e)", "build_app.sh",
-     [('"hw:hw:3f:$OPL_SHIP_A01"', '"hw:hw:3e:$OPL_SHIP"')]),
+     [('        if [ "$WANT_O" = "$X" ] || [ "$HAVE_O" = "$X" ]; then echo "lr_opl_${V}_$T: that is a superseded build ($s): refused"; exit 1; fi\n', "")]),
+    ("build_app.sh: 0.86.1's opl3f A01 build not refused", "build_app.sh", [('    [ "$T" = hw ] && SUPERS="$SUPERS lr_opl_3f_hw"\n', "")]),
+    ("build_app.sh: the ship set's SHA256SUMS not read", "build_app.sh",
+     [('    grep -q "^$HAVE_O .*lr_opl_${V}_$T.bin" "$OPL_SHIP/SHA256SUMS" || { echo "the ship set\'s SHA256SUMS does not list lr_opl_${V}_$T.bin as $HAVE_O"; exit 1; }\n', "")]),
+    # 0.87: the A01 helper (G12)
+    ("build_app.sh: the A01 helper back to 0.86.1's opl3f", "build_app.sh",
+     [('for k in "g5:gx:4n" "hw:hw:4"; do', 'for k in "g5:gx:4n" "hw:hw:3f"; do'), ('opl/carrier/out/release_087}', 'opl/carrier/out/release_087_a01}')]),
+    ("opl_core.c: the A01 pin back to 0.86.1's opl3f", "src/opl_core.c",
+     [('"dd6e20b1fa216f525624c0e818adde23e9e8fca10e0427d99f03123a72892c98"', '"6280d1516c291da8b85bdcde24c899e22951167d1a5661cf354158ec99c6f254"')]),
     ("opl_core.c: the A01 pin back to the 0.86 opl3e", "src/opl_core.c",
-     [('"6280d1516c291da8b85bdcde24c899e22951167d1a5661cf354158ec99c6f254"', '"f27a496c9fd6cc87e5ee49f701b82cecb96dc2934f8b5dce96a9c3fee792ab13"')]),
+     [('"dd6e20b1fa216f525624c0e818adde23e9e8fca10e0427d99f03123a72892c98"', '"f27a496c9fd6cc87e5ee49f701b82cecb96dc2934f8b5dce96a9c3fee792ab13"')]),
     ("build_app.sh: the carrier not packaged", "build_app.sh", [('cp "$OPL_SHIP/Prism OPL.iso" "$B/pkg/USRDIR/setup/opl.iso"', "true")]),
     # 0.86.1: the A01 card-game helper
     ("build_app.sh: the A01 card helper back to 0.86's lr_hw5a", "build_app.sh",
@@ -139,7 +177,15 @@ def run(src):
     if r.returncode == 1 and fl and summ:
         return "KILLED", "%d FAIL line(s)" % len(fl), fl
     if r.returncode == 0 and summ and not fl:
-        return "SURVIVED", "", []
+        # 0.87: the second judge, the fork's own rule code against the copy's port (host/opl_rule_diff.sh)
+        d = subprocess.run(["bash", os.path.join(HERE, "opl_rule_diff.sh"), "20000"], capture_output=True, text=True,
+                           env=dict(os.environ, OPL_RULE_SRC=src), timeout=900)
+        last = (d.stdout.strip().split("\n") or [""])[-1]
+        if d.returncode == 1 and "different" in last:
+            return "KILLED", "by the fork diff: " + last, [ln for ln in d.stdout.split("\n") if ln.startswith("DIFF")]
+        if d.returncode == 0 and "0 different" in last:
+            return "SURVIVED", "", []
+        return "BROKEN", "the fork diff: exit %d %s" % (d.returncode, last[:120]), []
     br = [ln for ln in out if ln.startswith("BROKEN")]
     return "BROKEN", "exit %d%s" % (r.returncode, (": " + br[0][:160]) if br else ""), []
 

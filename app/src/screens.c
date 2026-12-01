@@ -173,6 +173,14 @@ static void floater(int kind, float cx, float cy, float r, float turn, col_t c)
 int ui_backdrop_every = 1;
 static unsigned bg_full_at;	/* bg holds the whole backdrop as of this frame (bg_full set) */
 static int bg_full;
+/* 11-29 (lr/vshplug mod34; mod32 on the console: 736 whole redraws in 1472 frames, ~41 ms each): the whole backdrop is
+ * drawn once every ui_backdrop_every DRAWN frames (bg_draws: backdrop() calls since), no longer every that many 1/60 s
+ * of the clock: the face's frame counter is clock time, and at 53 ms a frame the clock's 6 (100 ms) came round every 2nd
+ * frame. The positions still follow the clock (t). The still layer (the dark and the two soft lights: they depend on
+ * nothing that moves) is drawn once into bg_still and copied under every whole redraw: the same pixels, in the same
+ * order, as drawing it (lr/vshplug tests/backdrop34_test.sh). No room for it: drawn every time, as before. */
+static unsigned bg_draws;
+static u32 *bg_still;
 
 static void backdrop_moving(float t, float wrap);
 
@@ -182,25 +190,42 @@ void backdrop(void)
 
 	if (!GFX_GPU && ui_backdrop_every > 1)
 	{
-		if (bg && bg_full && frame >= bg_full_at && frame - bg_full_at < (unsigned)ui_backdrop_every)
+		/* 11-29 (lr/vshplug mod32): both halves timed as parts when ui.c's ui_parts is on (ui.h); nothing otherwise */
+		int part;
+
+		if (bg && bg_full && frame >= bg_full_at && ++bg_draws < (unsigned)ui_backdrop_every)
 		{
+			part = ui_part_in(UI_P_BGCOPY);
 			memcpy(fb, bg, CW * CH * 4);
+			ui_part_out(part);
 			return;
 		}
-		ui_clear(VOID);
-		quad(LX0, 0.0f, 420.0f, 0.0f, LX0, 300.0f, 420.0f, 300.0f,
-			RGBA(0x1A, 0x2A, 0x6A, 0x78), RGBA(0x1A, 0x2A, 0x6A, 0x00), RGBA(0x1A, 0x2A, 0x6A, 0x00), RGBA(0x1A, 0x2A, 0x6A, 0x00));
-		quad(260.0f, 180.0f, LX1, 180.0f, 260.0f, 448.0f, LX1, 448.0f,
-			RGBA(0x2A, 0x15, 0x52, 0x00), RGBA(0x2A, 0x15, 0x52, 0x00), RGBA(0x2A, 0x15, 0x52, 0x00), RGBA(0x2A, 0x15, 0x52, 0x78));
-		backdrop_moving(t, wrap);
+		part = ui_part_in(UI_P_BGFULL);
 		if (!bg)
-			bg = (u32 *)malloc(CW * CH * 4);
+			bg = (u32 *)malloc(CW * CH * 4);	/* the whole backdrop's cache first: it saves the most */
+		if (bg_still)
+			memcpy(fb, bg_still, CW * CH * 4);
+		else
+		{
+			ui_clear(VOID);
+			quad(LX0, 0.0f, 420.0f, 0.0f, LX0, 300.0f, 420.0f, 300.0f,
+				RGBA(0x1A, 0x2A, 0x6A, 0x78), RGBA(0x1A, 0x2A, 0x6A, 0x00), RGBA(0x1A, 0x2A, 0x6A, 0x00), RGBA(0x1A, 0x2A, 0x6A, 0x00));
+			quad(260.0f, 180.0f, LX1, 180.0f, 260.0f, 448.0f, LX1, 448.0f,
+				RGBA(0x2A, 0x15, 0x52, 0x00), RGBA(0x2A, 0x15, 0x52, 0x00), RGBA(0x2A, 0x15, 0x52, 0x00), RGBA(0x2A, 0x15, 0x52, 0x78));
+			if (bg)
+				bg_still = (u32 *)malloc(CW * CH * 4);
+			if (bg_still)
+				memcpy(bg_still, fb, CW * CH * 4);
+		}
+		backdrop_moving(t, wrap);
 		if (bg)
 		{
 			memcpy(bg, fb, CW * CH * 4);
 			bg_full = 1;
 			bg_full_at = frame;
+			bg_draws = 0;
 		}
+		ui_part_out(part);
 		return;
 	}
 	if (GFX_GPU || !bg)
@@ -209,6 +234,11 @@ void backdrop(void)
 		 * from the bottom right (to the canvas's own edges; the PS2 program's 640 is narrower).
 		 * v0.67: every frame when the RSX draws (gfx.h): it costs the RSX nothing, and there is no
 		 * canvas to keep a copy of */
+		/* 11-30 (lr/vshplug mod35: the face's backdrop is this path now, every drawn frame, as the app's): each frame's
+		 * backdrop timed as ui.c's parts (ui.h; nothing while ui_parts is off, as in the app). "full": this frame's still
+		 * drawing and the moving part over it, or (below) the moving part alone; "copy": the still's copy */
+		int part = ui_part_in(UI_P_BGFULL);
+
 		ui_clear(VOID);
 		quad(LX0, 0.0f, 420.0f, 0.0f, LX0, 300.0f, 420.0f, 300.0f,
 			RGBA(0x1A, 0x2A, 0x6A, 0x78), RGBA(0x1A, 0x2A, 0x6A, 0x00), RGBA(0x1A, 0x2A, 0x6A, 0x00), RGBA(0x1A, 0x2A, 0x6A, 0x00));
@@ -218,16 +248,22 @@ void backdrop(void)
 			bg = (u32 *)malloc(CW * CH * 4);
 		if (bg)
 			memcpy(bg, fb, CW * CH * 4);
+		backdrop_moving(t, wrap);
+		ui_part_out(part);
+		return;
 	}
-	else
 	{
 		u64 c0 = ui_clock ? ui_clock() : 0;
+		int part = ui_part_in(UI_P_BGCOPY);
 
 		memcpy(fb, bg, CW * CH * 4);
+		ui_part_out(part);
 		if (ui_clock)
 			ui_t_bgcopy = ui_clock() - c0;
+		part = ui_part_in(UI_P_BGFULL);
+		backdrop_moving(t, wrap);
+		ui_part_out(part);
 	}
-	backdrop_moving(t, wrap);
 }
 
 /* the backdrop's moving part: the three prisms and the floating shapes, at time t */
@@ -925,10 +961,16 @@ static void draw_games(void)
 		snprintf(size, sizeof size, "FOLDER");
 	if (g->kind == KIND_OPL)
 	{
-		/* 0.86: OPL for Prism, for the PS2 games of the card in this slot (opl_core.h) */
-		static const char *const card[3] = { "MEMORY STICK", "SD CARD", "COMPACTFLASH" };
+		/* 0.87 (G12): OPL for Prism shows the games of every card read: the line names them (opl_core.h) */
+		static const char *const card[3] = { "MS", "SD", "CF" };
+		int s, k = 0;
 
-		snprintf(size, sizeof size, "%s", g->slot < 3 ? card[g->slot] : "CARD");
+		size[0] = 0;
+		for (s = 0; s < 3; s++)
+			if (card_read_mask & (1 << s))
+				k += snprintf(size + k, sizeof size - (size_t)k, "%s%s", k ? " + " : "", card[s]);
+		if (!k)
+			snprintf(size, sizeof size, "CARDS");
 	}
 	else if (g->kind >= 4)
 		snprintf(size, sizeof size, "%s", g->kind == 4 ? "IN THE DRIVE" : "NOT IN THE DRIVE");
@@ -1503,7 +1545,7 @@ static int cmp_games(const void *a, const void *b)
 	/* v0.34: the disc in the drive first (Bananafuzzbuddy, 11-23), then the rest by name */
 	if ((x->kind == 4) != (y->kind == 4))
 		return x->kind == 4 ? -1 : 1;
-	/* 0.86: then OPL for Prism (one entry per card), at the top of the games, Memory Stick, SD, CompactFlash */
+	/* 0.86: then OPL for Prism, at the top of the games (0.87: one entry; the slot order below only matters to 0.86's) */
 	if ((x->kind == KIND_OPL) != (y->kind == KIND_OPL))
 		return x->kind == KIND_OPL ? -1 : 1;
 	if (x->kind == KIND_OPL)

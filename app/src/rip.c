@@ -42,6 +42,8 @@
 #include "storage.h"
 #include "drive.h"
 #include "cardcheck.h"	/* v0.65 */
+#include "usbps2.h"	/* 0.87: PS2 games on a USB drive's exFAT volume, copied as a card's are */
+int lr_fs_open_exfat(const char *path, u64 *size);	/* lr_fs.c, LR_APP (1.00) */
 
 #define BD		"/dev_bdvd"
 #define RIP_LOG		"/dev_hdd0/tmp/prism_rip.log"
@@ -1601,6 +1603,35 @@ static u64 fnv64(u64 h, const u8 *b, u32 n)	/* (declared above, for card_sum) */
  * same -> the original may go, as after a copy; different, unreadable or stopped -> everything stays. */
 
 /* a card game against a file on a mounted device. 0 the same, -9 stopped, else not the same / not read */
+/* 0.87: a PS2 game Prism reads itself: one on a card (where 1), or one on a USB drive's exFAT volume (usbps2.h) */
+static int usb_raw_ps2(const game_t *g)
+{
+	return g->exfat && g->where >= 3 && g->where <= 10;
+}
+
+static int raw_ps2(int plat, const game_t *g)
+{
+	return plat == P_PS2 && g->kind < 4 && (g->where == 1 || usb_raw_ps2(g));
+}
+
+/* such a game opened through lr_fs for lr_file_read: a card game on its own slot by its card path, a USB drive's game
+ * on that port by its place on the drive (the exFAT volume only: a FAT32 file of the same name is another file) */
+static int open_raw_ps2(const game_t *g, u64 *size)
+{
+	const char *rel = usb_raw_ps2(g) ? usbps2_rel(g->path) : g->path;
+	int r;
+
+	lr_fs_forget();
+	if (!rel)
+		return LR_E_NOFILE;
+	r = fsport_attach(usb_raw_ps2(g) ? game_raw_dev(g) : slot_storage(g->slot));
+	if (r == 0)
+		r = lr_fs_mount();
+	if (r == 0)
+		r = usb_raw_ps2(g) ? lr_fs_open_exfat(rel, size) : lr_fs_open(rel, size);
+	return r;
+}
+
 static int same_on_card(const game_t *g, const char *file, u64 fsize)
 {
 	u8 *a = (u8 *)malloc(BUF_SZ), *b = (u8 *)malloc(BUF_SZ);
@@ -1608,12 +1639,7 @@ static int same_on_card(const game_t *g, const char *file, u64 fsize)
 	u64 size = 0, off, t_s = 0;
 	int r;
 
-	lr_fs_forget();
-	r = fsport_attach(slot_storage(g->slot));
-	if (r == 0)
-		r = lr_fs_mount();
-	if (r == 0)
-		r = lr_fs_open(g->path, &size);
+	r = open_raw_ps2(g, &size);	/* 0.87: a USB drive's too */
 	if (r == 0 && (!size || size != fsize))
 		r = -7;
 	if (r == 0 && (!a || !b || sysFsOpen(file, SYS_O_RDONLY, &in, NULL, 0) != 0))
@@ -1913,8 +1939,8 @@ static int copy_card_ps2(const game_t *g, char *msg, int msg_n)
 	base = base ? base + 1 : g->path;
 	if (cd_to.kind != CD_HDD && cd_to.kind != CD_FAT && cd_to.kind != CD_EXF)
 		cd_hdd(&cd_to);
-	if (!cd_to.dir[0])
-		cd_hdd(&cd_to);		/* v0.77: nothing chosen: the hard disk, as before */
+	if (!cd_to.dir[0] || (usb_raw_ps2(g) && cd_to.kind != CD_HDD))
+		cd_hdd(&cd_to);		/* v0.77: nothing chosen: the hard disk, as before. 0.87: a USB drive's game: there only */
 	if (cd_to.kind != CD_HDD && cd_to.slot == g->slot)
 	{
 		snprintf(msg, msg_n, "%s is on that card already", g->shown);
@@ -1939,17 +1965,17 @@ static int copy_card_ps2(const game_t *g, char *msg, int msg_n)
 			return 0;
 		}
 	}
-	progress(NULL, "ONE MOMENT", title, 0.2f, "Opening the game on the card");
-	lr_fs_forget();		/* v0.78: the game before this one may have been on another card */
-	r = fsport_attach(slot_storage(g->slot));	/* v0.66: the game's own slot (v0.63: the one card's slot) */
-	if (r == 0)
-		r = lr_fs_mount();
-	if (r == 0)
-		r = lr_fs_open(g->path, &size);
+	progress(NULL, "ONE MOMENT", title, 0.2f, usb_raw_ps2(g) ? "Opening the game on the USB drive" : "Opening the game on the card");
+	/* v0.78: lr_fs_forget, the game before this one may have been on another card. v0.66: the game's own slot (v0.63:
+	 * the one card's slot). 0.87: or its USB drive's exFAT volume (open_raw_ps2) */
+	r = open_raw_ps2(g, &size);
 	if (r || !size)
 	{
 		fsport_detach();
-		snprintf(msg, msg_n, "Could not open the game on the %s card (%d)", slot_name(g->slot), r);
+		if (usb_raw_ps2(g))
+			snprintf(msg, msg_n, "Could not open the game on the USB drive (%d)", r);
+		else
+			snprintf(msg, msg_n, "Could not open the game on the %s card (%d)", slot_name(g->slot), r);
 		return 0;
 	}
 	total = size;
@@ -2063,9 +2089,11 @@ static int copy_card_ps2(const game_t *g, char *msg, int msg_n)
 		if (r == -9)
 			snprintf(msg, msg_n, "Stopped: nothing kept on %s", cd_to.name);
 		else if (r == -7)
-			snprintf(msg, msg_n, "The copy on %s did not read back the same as the card: nothing kept, the original stays", cd_to.name);
+			snprintf(msg, msg_n, "The copy on %s did not read back the same as the %s: nothing kept, the original stays", cd_to.name,
+				usb_raw_ps2(g) ? "USB drive" : "card");
 		else
-			snprintf(msg, msg_n, "The copy stopped at %.0f MB (%s, %d): nothing kept", done / 1e6, r == -6 ? "card read" : "write", r);
+			snprintf(msg, msg_n, "The copy stopped at %.0f MB (%s, %d): nothing kept", done / 1e6,
+				r == -6 ? (usb_raw_ps2(g) ? "USB drive read" : "card read") : "write", r);
 	}
 	else
 	{
@@ -2096,9 +2124,9 @@ int copy_game(unsigned (*pad)(void), int plat, const game_t *g, char *msg, int m
 	}
 	if (slot_bad_msg(slot_of_game(g), "Not copied", msg, msg_n))	/* v0.65: the copy would carry the slot's damage */
 		return -1;
-	if (plat == P_PS2 && g->where == 1 && g->kind < 4)
+	if (raw_ps2(plat, g))
 	{
-		/* v0.56: the card's PS2 games go to the hard disk */
+		/* v0.56: the card's PS2 games go to the hard disk. 0.87: and a USB drive's exFAT ones (to the hard disk only) */
 		pad_fn = pad;
 		total = done = t_rd = t_wr = 0;
 		nfiles = ndirs = nfile_at = bigfile = stop = 0;
@@ -2115,17 +2143,22 @@ int copy_game(unsigned (*pad)(void), int plat, const game_t *g, char *msg, int m
 			move_ok = 1;
 			moved_n = 0;
 			move_after = 0;
-			cd_scan(g->slot);
-			if (n_cdl > 1)
-			{
-				if (!cd_choose(g->shown, g->size, g->size, 0))
-				{
-					snprintf(msg, msg_n, "Nothing copied");
-					return 0;
-				}
-			}
+			if (usb_raw_ps2(g))
+				cd_hdd(&cd_to);		/* 0.87: a USB drive's game: to the hard disk, no other place offered */
 			else
-				cd_to = cdl[0];
+			{
+				cd_scan(g->slot);
+				if (n_cdl > 1)
+				{
+					if (!cd_choose(g->shown, g->size, g->size, 0))
+					{
+						snprintf(msg, msg_n, "Nothing copied");
+						return 0;
+					}
+				}
+				else
+					cd_to = cdl[0];
+			}
 			ask_move(0);
 		}
 		move_unchecked = verify_bad = 0;
@@ -2399,7 +2432,7 @@ int copy_games(unsigned (*pad)(void), int plat, const game_t *list, int n, char 
 {
 	static const char *const pn[N_PLAT] = { "PS1", "PS2", "PS3", "PSP" };
 	char m[300], why1[220], where[40];
-	int k, d = -1, card = 0, other = 0, common = -2, anybig = 0, ok = 0, there = 0, bad = 0, stopped = 0;
+	int k, d = -1, card = 0, other = 0, common = -2, anybig = 0, ok = 0, there = 0, bad = 0, stopped = 0, usbx = 0;
 	u64 sum = 0, biggest = 0, t_all;
 
 	why1[0] = 0;
@@ -2413,15 +2446,24 @@ int copy_games(unsigned (*pad)(void), int plat, const game_t *list, int n, char 
 	move_after = moved_n = 0;
 	for (k = 0; k < n; k++)
 	{
-		if (plat == P_PS2 && list[k].where == 1 && list[k].kind < 4)
+		if (raw_ps2(plat, &list[k]))
+		{
 			card++;
+			usbx += usb_raw_ps2(&list[k]);	/* 0.87: a USB drive's exFAT PS2 game, copied as a card's */
+		}
 		else
 			other++;
 	}
-	logf_("=== copy %d marked %s games, app v%s (%d on a card read by Prism)", n, pn[plat], APP_VERSION, card);
+	logf_("=== copy %d marked %s games, app v%s (%d read by Prism, %d of them on a USB drive)", n, pn[plat], APP_VERSION, card, usbx);
 	if (card && other)
 	{
-		snprintf(msg, msg_n, "Nothing copied: some marked games are on a card and some on the hard disk. Mark one kind at a time.");
+		snprintf(msg, msg_n, "Nothing copied: some marked games are on %s and some on the hard disk or a FAT32 drive. Mark one kind at a time.",
+			usbx ? "a USB drive's exFAT part" : "a card");
+		return -1;
+	}
+	if (usbx && usbx != card)
+	{
+		snprintf(msg, msg_n, "Nothing copied: some marked games are on a card and some on a USB drive. Mark one kind at a time.");
 		return -1;
 	}
 	if (card)
@@ -2434,9 +2476,11 @@ int copy_games(unsigned (*pad)(void), int plat, const game_t *list, int n, char 
 		for (k = 0; k < n; k++)
 			if (list[k].size > biggest)
 				biggest = list[k].size;
-		/* v0.77: where to. With no other card in, the hard disk and its one question, as before */
-		cd_scan(-1);
-		if (n_cdl > 1)
+		/* v0.77: where to. With no other card in, the hard disk and its one question, as before. 0.87: a USB drive's
+		 * exFAT games: the hard disk only, with that question */
+		if (!usbx)
+			cd_scan(-1);
+		if (!usbx && n_cdl > 1)
 		{
 			char what[60];
 
@@ -2462,7 +2506,10 @@ int copy_games(unsigned (*pad)(void), int plat, const game_t *list, int n, char 
 				snprintf(msg, msg_n, "Nothing copied");
 				return -1;
 			}
-			cd_to = cdl[0];
+			if (usbx)
+				cd_hdd(&cd_to);
+			else
+				cd_to = cdl[0];
 		}
 		move_ok = 1;	/* v0.75 */
 		ask_move(1);

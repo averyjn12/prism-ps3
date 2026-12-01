@@ -1,0 +1,4 @@
+0.87 (2026-12-01 16:4x), host/opl_mutants.py on the 0.87 pins (G12 helpers 4n_g5 37af2057 / 4_hw dd6e20b1, carrier d0046528):
+planted 96: killed 95, survived 1, broken 0; baseline passed. Second judge: host/opl_rule_diff.sh (the fork's own rule code).
+survivor 70 (webMAN's reply in the old 200-byte buffer): EQUIVALENT, as in 11-29b/c/d (survivor 46 there): the X-PS3-Info line
+is the reply's first header and the part remap() reads ends at byte ~177 (gx/hw OPL map) for these fixed paths. 0.87 did not change them.

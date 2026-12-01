@@ -78,33 +78,35 @@ HAVE_A="$(sha256sum "$HERE/../out/lr_hw5c.bin" | cut -c1-64)"
 if [ "$WANT_A" != "$HAVE_A" ]; then echo "lr_hw5c.bin is not the tested build ($HAVE_A vs $WANT_A)"; exit 1; fi
 if [ "$HAVE_A" = "04150d1834ba4352ad6141812f22790c2d4f6a1ac56f6bdd0a017ac6a7bab0f3" ]; then echo "lr_hw5c.bin is 0.86's lr_hw5a: a superseded build: refused"; exit 1; fi
 cp "$HERE/../out/lr_hw5c.bin" "$B/pkg/USRDIR/setup/prism_stage2_a01.bin"
-# 0.86: OPL for Prism (src/opl.c), from the OPL owner's ship set lr/opl/carrier/out/release_086 (SHIPSET_086.md): the
-# two OPL helpers pinned like lr_g5.bin, by lr/out/lr_opl_3e_g5.tested and lr_opl_3e_hw.tested, and the carrier
-# "Prism OPL.iso" by its sha256. The 11-28 opl3c pair (lr/out/lr_opl_g5.tested, lr_opl_hw.tested) is refused: its
-# in-game driver hangs GTA SA with streams. src/opl_core.c / opl_core.h pin the same hashes (checked at every OPL
-# start on the console): they must agree with the pins here.
-OPL_SHIP="${OPL_SHIP:-$HERE/../opl/carrier/out/release_086}"
-# 0.86.1: the CECHA / CECHB helper is opl3f from the OPL owner's release_087_a01 (SHIPSET_087_A01.md: the A01 emulator
-# reads 16 sectors from the one asked for, so only the asked sector is a command; nothing on the bus until the
-# emulator's own Bluetooth has a bulk pipe). Its pin is lr/out/lr_opl_3f_hw.tested, and the opl3e A01 build (0.86) is
-# refused like the opl3c pair. The E01 helper, the carrier and the patch stay release_086's.
-OPL_SHIP_A01="${OPL_SHIP_A01:-$HERE/../opl/carrier/out/release_087_a01}"
-OPL_ISO_SHA="61cdc7d2bf6b976e0e95b63b0407587d108cf16fbb29c913be0c761ae13439f0"
-for k in "g5:gx:3e:$OPL_SHIP" "hw:hw:3f:$OPL_SHIP_A01"; do
-    T="${k%%:*}"; r="${k#*:}"; D="${r%%:*}"; r="${r#*:}"; V="${r%%:*}"; S="${r#*:}"
+# 0.86: OPL for Prism (src/opl.c), from the OPL owner's ship set: the two OPL helpers pinned like lr_g5.bin, and the
+# carrier "Prism OPL.iso" by its sha256. The 11-28 opl3c pair is refused: its in-game driver hangs GTA SA with streams.
+# src/opl_core.c / opl_core.h pin the same hashes (checked at every OPL start on the console): they must agree with
+# the pins here.
+# 0.86.1: the CECHA / CECHB helper was opl3f from release_087_a01.
+# 0.87 (G12, lr/opl/HANDOFF_G12_TO_54.md): the OPL owner's ship set release_087 (SHIPSET_087.md). ONE helper per
+# emulator serves every ready card: gx lr_opl_4n_g5 (no GSM; E01 console run 3, 12-01), hw lr_opl_4_hw (PC-gated; it keeps
+# opl3f's two A01 fixes), each pinned by its lr/out/*.tested (written only by the owner's gate) AND by the ship set's own
+# SHA256SUMS; the carrier "Prism OPL.iso" (the G12 carrier) by its sha256. Every superseded helper is refused: the
+# 11-28 opl3c pair (lr_opl_g5 / lr_opl_hw), 0.86's opl3e pair, 0.86.1's opl3f A01 build.
+OPL_SHIP="${OPL_SHIP:-$HERE/../opl/carrier/out/release_087}"
+OPL_ISO_SHA="d00465287d898c2c34dcc00723ec2e13641cc602557a588625e62b6fb1a923de"
+for k in "g5:gx:4n" "hw:hw:4"; do
+    T="${k%%:*}"; r="${k#*:}"; D="${r%%:*}"; V="${r#*:}"
     WANT_O="$(cat "$HERE/../out/lr_opl_${V}_$T.tested")"
-    OLD_O="$(cat "$HERE/../out/lr_opl_$T.tested")"
-    SUPER_O="$OLD_O"
-    [ "$V" = 3e ] || SUPER_O="$(cat "$HERE/../out/lr_opl_3e_$T.tested")"
-    HAVE_O="$(sha256sum "$S/lr_opl_${V}_$T.bin" | cut -c1-64)"
-    [ "${#WANT_O}" = 64 ] && [ "${#OLD_O}" = 64 ] && [ "${#SUPER_O}" = 64 ] || { echo "lr_opl_${V}_$T.tested / the superseded pins are not 64 hex digits"; exit 1; }
-    for X in "$OLD_O" "$SUPER_O"; do
-        if [ "$WANT_O" = "$X" ] || [ "$HAVE_O" = "$X" ]; then echo "lr_opl_${V}_$T: that is a superseded build: refused"; exit 1; fi
-        grep -q "\"$X\"" "$HERE/src/opl_core.c" && { echo "src/opl_core.c pins a superseded $T build"; exit 1; }
+    HAVE_O="$(sha256sum "$OPL_SHIP/lr_opl_${V}_$T.bin" | cut -c1-64)"
+    [ "${#WANT_O}" = 64 ] || { echo "lr_opl_${V}_$T.tested is not 64 hex digits"; exit 1; }
+    SUPERS="lr_opl_$T lr_opl_3e_$T"
+    [ "$T" = hw ] && SUPERS="$SUPERS lr_opl_3f_hw"
+    for s in $SUPERS; do
+        X="$(cat "$HERE/../out/$s.tested")"
+        [ "${#X}" = 64 ] || { echo "$s.tested (a superseded pin) is not 64 hex digits"; exit 1; }
+        if [ "$WANT_O" = "$X" ] || [ "$HAVE_O" = "$X" ]; then echo "lr_opl_${V}_$T: that is a superseded build ($s): refused"; exit 1; fi
+        grep -q "\"$X\"" "$HERE/src/opl_core.c" && { echo "src/opl_core.c pins a superseded $T build ($s)"; exit 1; }
     done
     if [ "$WANT_O" != "$HAVE_O" ]; then echo "lr_opl_${V}_$T.bin is not the tested build ($HAVE_O vs $WANT_O)"; exit 1; fi
+    grep -q "^$HAVE_O .*lr_opl_${V}_$T.bin" "$OPL_SHIP/SHA256SUMS" || { echo "the ship set's SHA256SUMS does not list lr_opl_${V}_$T.bin as $HAVE_O"; exit 1; }
     grep -q "\"$WANT_O\"" "$HERE/src/opl_core.c" || { echo "src/opl_core.c does not pin lr_opl_${V}_$T's tested sha256"; exit 1; }
-    cp "$S/lr_opl_${V}_$T.bin" "$B/pkg/USRDIR/setup/prism_opl_$D.bin"
+    cp "$OPL_SHIP/lr_opl_${V}_$T.bin" "$B/pkg/USRDIR/setup/prism_opl_$D.bin"
 done
 HAVE_I="$(sha256sum "$OPL_SHIP/Prism OPL.iso" | cut -c1-64)"
 if [ "$HAVE_I" != "$OPL_ISO_SHA" ]; then echo "Prism OPL.iso is not the ship set's carrier ($HAVE_I)"; exit 1; fi

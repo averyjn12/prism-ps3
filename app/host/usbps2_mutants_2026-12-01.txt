@@ -1,0 +1,22 @@
+baseline: pass
+M01 CD folder misspelt             killed: dirs are PS2ISO, DVD, CD in that order
+M02 hidden names listed            killed: name: a hidden one is not
+M03 empty files listed             killed: name: an empty file is not
+M04 folders listed                 killed: name: a folder is not
+M05 .bin not listed                killed: name: .ISO and .Bin listed (any case)
+M06 extension case-sensitive       killed: name: .ISO and .Bin listed (any case)
+M07 port 8 accepted by make        killed: make: port 8 and -1 refused, out emptied
+M08 a cut path accepted            killed: make: a 208-character path refused, never cut
+M09 any folder accepted by make    killed: make: a folder not in the list refused (PS2PRISM, CDX, empty)
+M10 port 8 accepted by path_ok     killed: path_ok: port 8, 'x', or a 4-digit port refused
+M11 a subfolder accepted           killed: path_ok: a subfolder, an empty name, a trailing '/', '//' refused
+M12 any folder accepted by path_ok killed: path_ok: other folders refused (PS2PRISM, PS3ISO, the root, DVDX, CD2)
+M13 dir_of off by one              killed: dir_of: too small refused, other paths refused
+M14 kind guess on DVD              killed: kind_guess: CD 1, cd 1, DVD 0, PS2ISO 0
+M15 take skips the name rules      killed: take: not a game leaves out empty
+M16 folder prefix matches          killed: make: a folder not in the list refused (PS2PRISM, CDX, empty)
+M17 rel one past the slash         killed: rel: the place on the drive
+M18 name_of keeps the folder       killed: name_of
+mutants: 18 killed, 0 survived, 0 broken of 18
+
+[exited with code 0]

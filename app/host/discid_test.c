@@ -70,6 +70,7 @@ static mem_t make(int sec, int data, const char *line, int cd, int with_cnf, uns
 	if (with_cnf)
 	{
 		e[0] = 46; e[32] = 12; memcpy(e + 33, "SYSTEM.CNF;1", 12); put32(e + 2, cnf_lba);
+		put32(e + 10, (unsigned)strlen(line));	/* 0.87: the record's data length (disc_cnf reads it) */
 	}
 	if (cnf_lba < 40)
 		strcpy((char *)m.p + cnf_lba * sec + data, line);
@@ -101,6 +102,25 @@ int main(int argc, char **argv)
 			check(!strcmp(id, ln[j].want), "serial", id, ln[j].want);
 			check(raw == (lay[k].sec == 2352), "raw 2352-byte sectors told wrongly", lay[k].name, raw ? "raw" : "not raw");
 			check(cd == (k != 0), "the volume's own CD mark told wrongly", lay[k].name, cd ? "cd" : "not cd");
+			{
+				/* 0.87: disc_cnf gives the file's own bytes, its recorded length, cut at n */
+				char cnf[2100];
+				int len = (int)strlen(ln[j].line);
+
+				int o;
+
+				memset(cnf, 'x', sizeof cnf);
+				check(disc_cnf(&m, rd_mem, lay[k].sec, lay[k].data, cnf, sizeof cnf) == len && !memcmp(cnf, ln[j].line, (size_t)len)
+					&& cnf[len] == 'x', "disc_cnf: not the file's bytes at its recorded length", lay[k].name, ln[j].line);
+				memset(cnf, 'x', sizeof cnf);
+				check(disc_cnf(&m, rd_mem, lay[k].sec, lay[k].data, cnf, 5) == (len < 5 ? len : 5) && cnf[5] == 'x', "disc_cnf: past n",
+					lay[k].name, ln[j].line);
+				/* one layout only: the other two find no volume (OPL never tries a second) */
+				for (o = 0; o < 3; o++)
+					if (o != k)
+						check(disc_cnf(&m, rd_mem, lay[o].sec, lay[o].data, cnf, sizeof cnf) == -1,
+							"disc_cnf: found a volume in a layout the image is not in", lay[k].name, lay[o].name);
+			}
 			free(m.p);
 		}
 	{
@@ -123,6 +143,27 @@ int main(int argc, char **argv)
 		m.n = 100;
 		check(disc_id(&m, rd_mem, id, NULL, NULL) == -1 && !id[0], "a 100-byte file", id, "");
 		free(m.p);
+		/* 0.87: disc_cnf fails the way disc_id does, and a SYSTEM.CNF recorded longer than a sector gives one sector */
+		{
+			char cnf[4096];
+			unsigned char *e;
+
+			m = make(2048, 0, "", 0, 1, 25);
+			memset(m.p + 16 * 2048, 0, 6);
+			check(disc_cnf(&m, rd_mem, 2048, 0, cnf, sizeof cnf) == -1, "disc_cnf: an image with no volume", "", "");
+			free(m.p);
+			m = make(2352, 24, "", 1, 0, 25);
+			check(disc_cnf(&m, rd_mem, 2352, 24, cnf, sizeof cnf) == -3, "disc_cnf: no SYSTEM.CNF", "", "");
+			free(m.p);
+			m = make(2352, 24, "", 1, 1, 4000);
+			check(disc_cnf(&m, rd_mem, 2352, 24, cnf, sizeof cnf) == -4, "disc_cnf: a SYSTEM.CNF past the end", "", "");
+			free(m.p);
+			m = make(2048, 0, "BOOT2 = cdrom0:\\SLUS_209.46;1\r\n", 0, 1, 25);
+			e = m.p + 20 * 2048 + 34 + 34 + 46;
+			put32(e + 10, 5000);
+			check(disc_cnf(&m, rd_mem, 2048, 0, cnf, sizeof cnf) == 2048, "disc_cnf: a 5000-byte SYSTEM.CNF is not cut to one sector", "", "");
+			free(m.p);
+		}
 	}
 	for (a = 1; a + 1 < argc; a += 2)
 	{

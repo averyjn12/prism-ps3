@@ -492,6 +492,85 @@ int lr_msc_select(int want, int rounds)
 }
 
 #if defined(LR_OPL)
+/* G12 (11-30): every LUN at once. blocks[l] = LUN l's 512-byte blocks, 0 when it has no usable medium. "No medium"
+ * (sense 02/3a) is believed at once; any other not-ready is asked again every 100 ms for up to rounds rounds (a reader
+ * just reset powers its cards up one by one). Leaves no LUN selected. Returns the number of ready LUNs, or LR_E_*. */
+int lr_msc_scan(u32 *blocks, int nmax, int rounds)
+{
+	u8 cb[10], *d = lr_dma + LR_OFF_META;
+	int round, lun, r, left, ready = 0, done[8], last_sense[8];
+
+	lr_lun = -1;
+	lr_blk_count = 0;
+	if (nmax > (int)lr_dev.maxlun + 1)
+		nmax = (int)lr_dev.maxlun + 1;
+	if (nmax > 8)
+		nmax = 8;
+	for (lun = 0; lun < nmax; lun++)
+	{
+		blocks[lun] = 0;
+		done[lun] = 0;
+		last_sense[lun] = -1;
+	}
+	left = nmax;
+	for (round = 0; round < rounds && left; round++)
+	{
+		if (round)
+			lr_mdelay(100);
+		for (lun = 0; lun < nmax; lun++)
+		{
+			if (done[lun])
+				continue;
+			if (round == 0)
+				inquiry((u32)lun);
+			cb_clear(cb, 0x00);
+			r = lr_msc_cmd((u32)lun, cb, 6, 0, 0);
+			if (r < 0)
+				return r;
+			if (r > 0)
+			{
+				int s = scsi_sense((u32)lun);
+
+				if (s < 0)
+					return s;
+				if (s != last_sense[lun])
+				{
+					last_sense[lun] = s;
+					lr_log("msc: lun %d not ready, sense %06x (round %d)\n", lun, s, round);
+				}
+				if (((s >> 8) & 0xff) == 0x3a)
+				{
+					done[lun] = 1;	/* no medium: not waited for */
+					left--;
+				}
+				continue;
+			}
+			cb_clear(cb, 0x25);
+			r = lr_msc_cmd((u32)lun, cb, 10, LR_OFF_META, 8);
+			if (r < 0)
+				return r;
+			if (r > 0)
+				continue;
+			done[lun] = 1;
+			left--;
+			{
+				u32 last = ((u32)d[0] << 24) | ((u32)d[1] << 16) | ((u32)d[2] << 8) | d[3];
+				u32 bs = ((u32)d[4] << 24) | ((u32)d[5] << 16) | ((u32)d[6] << 8) | d[7];
+
+				lr_log("msc: lun %d ready, %u blocks of %u (round %d)\n", lun, last + 1, bs, round);
+				if (bs != 512 || last == 0xffffffff || last < 64)
+				{
+					lr_log("msc: lun %d unsupported geometry\n", lun);
+					continue;
+				}
+				blocks[lun] = last + 1;
+				ready++;
+			}
+		}
+	}
+	return ready;
+}
+
 /* OPL (G1U): READ(10) of n blocks at lba into lr_dma + off, the data and status stages left running
  * (lr_hc_in2_start). lr_blk_read_poll() ends it: 1 = still running (wait 0), 0 = read, > 0 = the
  * device failed it, < 0 = transport (LR_E_*). The caller recovers as for lr_blk_read. */
