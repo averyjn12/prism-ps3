@@ -30,6 +30,11 @@ agree to those terms. Prism is free, comes with no warranty, and you use it at y
 - Looks game covers up by serial from public cover sets (Settings, Game covers). Prism ships none.
 - Menus at 60 frames a second, with Prism's own menu sounds (they can be turned off in Settings).
 - Help pages on the console (Settings, Help).
+- Optional, off by default: **Prism face at start-up** (Settings). Prism's games full screen right after you sign
+  in and when you come back from a game, instead of the XMB, and a game started from it goes straight in. L1 + R1
+  opens the real XMB. **Tested only on the one console below (Evilnat 4.93 CEX, Cobra 8.5).** Elsewhere Prism
+  warns first: it may freeze the XMB at start-up. **Hold L1 while signing in to keep it off for that start.**
+- OPL's PAD emulator (**experimental**): a PS3 controller or guitar as a PS2 pad, per game in OPL's game options.
 
 ## Status
 
@@ -55,6 +60,8 @@ on, Prism's Settings screen turns it off for you with one choice.
   2 MB), into `PS2ISO` on the internal drive, once. Delete it from Prism's PS2 list if you do not
   want it; it is not copied again.
 - Starting a PS2 game from the SD card copies nothing: the game is read from the card as it plays.
+- "Prism face at start-up" (optional, off by default) copies two files to `/dev_hdd0/plugins` and adds a few
+  lines to `/dev_hdd0/autoexec.bat` (webMAN MOD runs it at start-up). Turning it off takes them out again.
 - Nothing is ever written to the console's system memory (flash).
 
 ## Source

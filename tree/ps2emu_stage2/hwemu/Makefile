@@ -47,6 +47,8 @@ ifeq ($(LR_OPL),1)
 # OPL for Prism (lr/opl/DESIGN.md): the card window instead of the file system and card layer
 CFLAGS += -DLR_OPL=1
 OBJS += ../prism/lr_hc.o ../prism/lr_usb.o ../prism/lr_opl.o
+# 12-01: the read-only USB census (prism/lr_usbcen.c) in every OPL build
+OBJS += ../prism/lr_usbcen.o
 else
 OBJS += ../prism/lr_hc.o ../prism/lr_usb.o ../prism/lr_fs.o ../prism/lr_card.o
 # 2026-11-29 (0.86 start-block capture, lr_main.c blk_try): the card-game helper had no room for it

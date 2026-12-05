@@ -980,6 +980,7 @@ static void card_shape(float cx, float cy, float w, float h, int al)
 	spectrum_bar(cx - w * 0.72f, cx + w * 0.72f, cy - h * 0.10f, 3.0f, 4, al);
 }
 
+#ifndef PRISM_OPL	/* the PRISM_OPL build's home row is in opl_settings.h */
 static void draw_home(void)
 {
 	static const char *const name[3] = { "PS2", "PS1", "MEMORY CARD" };
@@ -1024,6 +1025,7 @@ static void draw_home(void)
 	if (st.ver[0])
 		text(F_SMALL, RIGHT - text_w(F_SMALL, st.ver, 0), 404, FAINT, st.ver);
 }
+#endif
 
 static void draw_ps1(void)
 {
@@ -1131,6 +1133,7 @@ static void mc_pad(unsigned pressed)
 	}
 }
 
+#ifndef PRISM_OPL	/* the PRISM_OPL build's home row is in opl_settings.h */
 static void home_pad(unsigned pressed)
 {
 	if (pressed & PAD_LEFT)
@@ -1152,3 +1155,4 @@ static void home_pad(unsigned pressed)
 			say("The memory card modules did not load.");
 	}
 }
+#endif

@@ -20,6 +20,8 @@ typedef struct
 	char note[170];		/* when untested: what to tell the player */
 	int ps2_ok;		/* everything PS2-from-the-card needs is here */
 	char why[160];		/* when ps2_ok == 0: the first thing missing, for the player */
+	int nonbc;		/* Prism on non-BC consoles: model family 3 (no PS2 hardware): PS2 starts go through netemu */
+	int ne;			/* on non-BC: what netemu is in flash (ne_install.h NE_*); NE_MISSING elsewhere */
 } check_t;
 
 extern check_t chk;

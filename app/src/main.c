@@ -17,7 +17,12 @@
 #include "screens.h"
 #include "rip.h"
 #include "check.h"
+#include "ne_gate.h"	/* Prism on non-BC consoles */
+#include "ne_install.h"
+#include "ne_prism.h"
+#include "ne_direct.h"	/* 12-03: netemu started straight from Prism */
 #include "setup.h"
+#include "xmb_face.h"	/* 12-04 */
 #include "ps3sd.h"	/* v0.82 */
 #include "manage.h"
 #include "version.h"
@@ -354,6 +359,22 @@ static int start(const game_t *g)
 		ui_say(msg);
 		return 0;
 	}
+	if (plat == P_PS2 && chk.nonbc)
+	{
+		/* Prism on non-BC consoles (ne_gate.h): no PS2 hardware here; a PS2 image on the hard disk or a USB drive starts
+		 * under netemu with the NE module, past the checks below (they are about the BC consoles' own start) */
+		const char *nwhy = "";
+		const int route = ne_route(model_family(chk.model), chk.ne == NE_INSTALLED, g->kind, g->where, &nwhy);
+
+		if (route == NE_ROUTE_REFUSE)
+		{
+			snprintf(msg, sizeof msg, "Not started: %s.", nwhy);
+			ui_say(msg);
+			return 0;
+		}
+		if (route == NE_ROUTE_NE)
+			goto ne_start;
+	}
 	if (plat == P_PS3 && WHERE_SLOT(g->where) && g->kind == 3)
 	{
 		/* v0.22: black screen from the card slot (Borderlands, 2026-11-23); see rip.c ps3_dest. v0.82: an ISO plays from
@@ -429,10 +450,32 @@ static int start(const game_t *g)
 		ui_say(PS2CAP_MSG);
 		return 0;
 	}
+ne_start:
 	progress(g, "STARTING", g->shown, 0.3f, g->kind == 4 ? "The disc in the drive" : "Mounting the game");
 	r = launch_prepare(plat, g, &spawn, why, sizeof(why));
 	if (r == 0)
 		played_mark(plat, g->name, ui_now_s);	/* v0.67: for Continue and "played N times" (played.h) */
+	if (r == 0 && spawn.ps2 && chk.nonbc)
+	{
+		/* Prism on non-BC consoles (12-03, Bananafuzzbuddy: no XMB between Prism and the game): this console's own start block
+		 * straight into netemu (ne_direct.h). Not sent, refused, or lv2 did not go down within NE_DIRECT_WAIT_MS
+		 * (a session's review: every wait has a time limit): the XMB route, webMAN presses the disc once Prism has
+		 * quit (the game is mounted and the cfg written already) */
+		progress(g, "STARTING", g->shown, 0.8f, "Starting netemu");
+		sound_close();
+		r = ne_direct_go();	/* returns only if netemu did not start */
+		sound_open();
+		r = ne_launch_xmb(&spawn, why, sizeof(why));
+		if (r == 0)
+		{
+			progress(g, "STARTING", g->shown, 1.0f, "It starts by itself a few seconds after the XMB is back");
+			return 1;
+		}
+		played_undo();
+		snprintf(msg, sizeof(msg), "%s: not started, %s.", plat_word[plat], why);
+		ui_say(msg);
+		return 0;
+	}
 	if (r == 0 && spawn.ps2)
 	{
 		progress(g, "STARTING", g->shown, 0.8f, "Handing over to the PS2 side");
@@ -654,6 +697,18 @@ int main(int argc, const char *argv[])
 	else
 		progress(NULL, "ONE MOMENT", "Checking the console", 0.2f, "Model, firmware, Cobra, webMAN, the PS2 emulator");
 	check_console();
+	if (chk.nonbc && chk.cobra)
+	{
+		/* Prism on non-BC consoles: a netemu swap left half done (the power went during Install) is finished or undone
+		 * first (ne_install.h ne_recover) */
+		char nm[300];
+
+		if (ne_prism_recover(nm, sizeof nm) != 0)
+		{
+			ui_say(nm);
+			chk.ne = ne_prism_state();
+		}
+	}
 	autostart_started();	/* v0.29: before setup_read, it may rewrite onxmb.bat */
 	setup_read();
 	{
@@ -662,6 +717,14 @@ int main(int argc, const char *argv[])
 
 		if (setup_refresh(rm, sizeof rm) != 0)
 			ui_say(rm);
+	}
+	{
+		/* 12-04: Prism's face over the XMB: a swap of autoexec.bat the power cut is finished or undone; the default (Off) */
+		char xm[220];
+
+		xmb_face_startup(xm, sizeof xm);
+		if (xm[0])
+			ui_say(xm);
 	}
 	ps2cap_startup();	/* 0.86: the PS2 helper's capture file, made if missing; the one-time echo line (ps2cap.c) */
 	ps3sd_release();	/* v0.82: before games_scan reads the cards (ps3sd.c) */
@@ -802,6 +865,10 @@ int main(int argc, const char *argv[])
 		{
 			char m[220];
 
+			if (chk.nonbc)	/* Prism on non-BC consoles: the row installs the NE netemu (setup.c) */
+				progress(NULL, "ONE MOMENT", act == DO_SETUP ? "Installing PS2 netemu" : "Putting the original netemu back", 0.5f,
+					"/dev_flash/ps2emu: do not switch the console off");
+			else
 			progress(NULL, "ONE MOMENT", act == DO_SETUP ? "Setting up PS2 play" : "Removing the PS2 setup", 0.5f, "/dev_hdd0/onxmb.bat");
 			if (act == DO_SETUP)
 				setup_install(m, sizeof m);

@@ -17,6 +17,12 @@
 #include "webman.h"
 #include "launch.h"
 #include "check.h"
+#include "ne_gate.h"	/* Prism on non-BC consoles */
+#include "ne_cfg.h"
+#include "ne_install.h"
+#include "ne_prism.h"
+#include "ne_direct.h"	/* 12-03: netemu started straight from Prism */
+#include "usbps2.h"
 #include "pspsd.h"
 #include "cardcheck.h"	/* v0.65: card_lun */
 #include "version.h"	/* v0.80: psp_table_write */
@@ -705,6 +711,110 @@ int psp_launcher_set(const char *key, int pref)
 	return 0;
 }
 
+/* Prism on non-BC consoles (lr/netemu/PRISM_SLIM_DESIGN.md section 3): a PS2 image on the hard disk or a USB drive, under
+ * netemu with the NE module Prism put in flash (ne_prism.c). These consoles have no PS2 hardware and so no captured
+ * start block (ps2cap) to hand over with: the game is mounted, and webMAN presses the disc icon once Prism has quit
+ * (request_play, as for PS3 games; its press takes a PS2 disc: webMAN-MOD vsh.h exec_xmb_item, /dev_bdvd/SYSTEM.CNF).
+ * The module acts only on the title named by carrier= (ne18): a USB game is served in place of Prism Launcher.iso; a
+ * hard-disk game, online, gets the network adapter and its patches (mode=net). */
+static int ne_launch(const game_t *g, spawn_t *sp, char *why, int why_n)
+{
+	char cfg[NE_CFG_MAX + 1], back[NE_CFG_MAX + 2];
+	const int usb = g->where >= 3 && g->where <= 10;
+	const char *rel = usb ? usbps2_rel(g->path) : NULL;
+	ne_launch_t l;
+	sysFSStat st;
+	FILE *f;
+	int n, k = 0, r;
+
+	if (usb && !rel)
+	{
+		snprintf(why, why_n, "its place on the USB drive cannot be passed to netemu");
+		return -60;
+	}
+	if (usb && !g->exfat && sysFsStat(g->path, &st) != 0)
+	{
+		snprintf(why, why_n, "it is no longer on the USB drive");
+		return -61;
+	}
+	if (usb && sysFsStat(NE_CARRIER, &st) != 0)
+	{
+		snprintf(why, why_n, "the launcher image is missing from the hard disk: SETTINGS, PS2 netemu, Install again");
+		return -62;
+	}
+	l.usb = usb;
+	l.dev_path = rel;
+	l.mounted = usb ? NE_CARRIER : g->path;
+	l.serial = g->id;
+	l.online = ne_online_on();
+	n = ne_cfg_text(cfg, sizeof cfg, &l);
+	if (n < 0)
+	{
+		snprintf(why, why_n, n == -2 ? "its path is too long for netemu (255 characters at most)" : "its name or ID cannot be passed to netemu");
+		return -63;
+	}
+	sysFsUnlink(NE_BENCH_MARK);	/* 12-03: a bench marker makes the module miss netemu's disc window (ne_install.h) */
+	ne_direct_prepare();	/* 12-03: the file the module copies this start's start file into (ne_direct.h); not fatal */
+	sysFsUnlink(NE_CFG_FILE);	/* a hard-disk game with online off: no cfg, netemu as stock */
+	if (n > 0)
+	{
+		f = fopen(NE_CFG_FILE, "wb");
+		if (f)
+		{
+			k = (int)fwrite(cfg, 1, (size_t)n, f);
+			fclose(f);
+		}
+		f = k == n ? fopen(NE_CFG_FILE, "rb") : NULL;
+		k = f ? (int)fread(back, 1, sizeof back, f) : -1;
+		if (f)
+			fclose(f);
+		if (k != n || memcmp(back, cfg, (size_t)n))
+		{
+			sysFsUnlink(NE_CFG_FILE);
+			snprintf(why, why_n, "could not write netemu's start file (%s)", NE_CFG_FILE);
+			return -64;
+		}
+	}
+	r = mount(l.mounted, why, why_n);
+	if (r)
+	{
+		sysFsUnlink(NE_CFG_FILE);
+		return r;
+	}
+	if (ne_direct_ready())
+	{
+		/* 12-03 (Bananafuzzbuddy: no XMB between Prism and the game): main.c sends this console's own start block (ne_direct.h);
+		 * if that is not sent or lv2 refuses, it falls back to ne_launch_xmb() */
+		sp->ps2 = 1;
+		return 0;
+	}
+	return ne_launch_xmb(sp, why, why_n);
+}
+
+/* Prism on non-BC consoles: the game is mounted and the cfg written; Prism quits and webMAN presses the disc icon
+ * (request_play, as for PS3 games). Also main.c's fallback when the direct start is not sent or is refused. */
+int ne_launch_xmb(spawn_t *sp, char *why, int why_n)
+{
+	int r = request_play(NE_CFG_FILE);	/* (request_play does not use the path) */
+
+	if (r)
+	{
+		sysFsUnlink(NE_CFG_FILE);
+		snprintf(why, why_n, "could not leave webMAN the start request (%d)", r);
+		return r;
+	}
+	if (wm_poke() != 0)
+	{
+		sysFsUnlink(WMREQ);
+		sysFsUnlink(NE_CFG_FILE);
+		snprintf(why, why_n, "webMAN did not answer");
+		return -42;
+	}
+	sp->ps2 = 0;
+	sp->self[0] = 0;	/* quit to the XMB: webMAN presses the disc */
+	return 0;
+}
+
 int launch_prepare(int plat, const game_t *g, spawn_t *sp, char *why, int why_n)
 {
 	sysFSStat st;
@@ -712,6 +822,8 @@ int launch_prepare(int plat, const game_t *g, spawn_t *sp, char *why, int why_n)
 
 	why[0] = 0;
 	memset(sp, 0, sizeof(*sp));
+	if (plat == P_PS2 && chk.nonbc && ne_route(model_family(chk.model), chk.ne == NE_INSTALLED, g->kind, g->where, NULL) == NE_ROUTE_NE)
+		return ne_launch(g, sp, why, why_n);	/* Prism on non-BC consoles (ne_gate.h) */
 	if (g->kind == 4)
 	{
 		/* v0.30: a PS1 or PS2 disc is started the way the XMB starts one, by the same programs

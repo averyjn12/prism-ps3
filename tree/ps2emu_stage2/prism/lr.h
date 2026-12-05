@@ -25,13 +25,13 @@ typedef int64_t  s64;
 #if defined(LR_OPL) && defined(LR_OPL_TRACE) && !defined(PS2HWEMU)
 #define LR_VERSION	"2026-11-28-opl3e-trace"	/* G2 diagnosis: every PS2 read recorded (lr_opl.c trace()) */
 #elif defined(LR_OPL) && defined(PS2HWEMU)
-#define LR_VERSION	"2026-11-30-opl4-a01"	/* the OPL helper (lr_opl.c), lr/opl/DESIGN.md; opl3f: A01 read-ahead; opl4: G12 */
+#define LR_VERSION	"2026-12-01-opl5-a01"	/* the OPL helper (lr_opl.c), lr/opl/DESIGN.md; opl3f: A01 read-ahead; opl4: G12; opl5: the USB census (lr_usbcen.c) */
 #elif defined(LR_OPL) && defined(LR_GSM_LOG)
-#define LR_VERSION	"2026-11-30-opl4-log"	/* G10 bench: + the GS register record and trigger keys (lr_gsm.c) */
+#define LR_VERSION	"2026-12-01-opl5-log"	/* G10 bench: + the GS register record and trigger keys (lr_gsm.c) */
 #elif defined(LR_OPL) && defined(LR_GSM)
-#define LR_VERSION	"2026-11-30-opl4"	/* G10f: GSM / Screen from the game's settings (lr_gsm.c); opl4: G12 every card */
+#define LR_VERSION	"2026-12-01-opl5"	/* G10f: GSM / Screen from the game's settings (lr_gsm.c); opl4: G12 every card; opl5: USB census */
 #elif defined(LR_OPL)
-#define LR_VERSION	"2026-11-30-opl4n"	/* opl3e/3f + G12 every card, no GSM (LR_GSM=0: the E01 helper to ship before G10f's gate) */
+#define LR_VERSION	"2026-12-01-opl5n"	/* opl3e/3f + G12 every card + the USB census, no GSM (LR_GSM=0) */
 #elif defined(PS2HWEMU)
 #define LR_VERSION	"2026-11-29-a01c"	/* a01c: waits for the emulator's BT before the reader (lr_card.c); 0.86 a01-blk before */
 #else
@@ -276,6 +276,7 @@ int  lr_msc_cmd(u32 lun, const u8 *cb, int cblen, u32 off, u32 len);
 int  lr_msc_select(int want, int rounds);
 #if defined(LR_OPL)
 int  lr_msc_scan(u32 *blocks, int nmax, int rounds);	/* G12: every LUN's blocks (0 = none); returns how many are ready */
+void lr_usbcen_poll(u32 polls);	/* 12-01: the read-only USB census (lr_usbcen.c), once per disc command */
 #endif
 int  lr_blk_read(u32 lba, u32 n, u32 off);
 #if defined(LR_OPL)

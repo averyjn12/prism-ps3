@@ -45,6 +45,7 @@ IRX_ID(MODNAME, 1, 1);
 #endif
 #else
 #define MAX_RUN		64u		/* disc sectors per sceCdRead */
+#undef PRISM_BD_HEARTBEAT		/* in-game build only (the menu reads often anyway) */
 #endif
 
 /* one block device per card: devNr = its LUN (v3), so in game OPL's cdvdman attaches the card the game is on */
@@ -90,6 +91,54 @@ static int cd_read(u32 lsn, u32 n, void *buf)
 		printf(MODNAME ": raw read at %u (+%u) failed, error %02x\n", lsn, n, CDVD[0x06]);
 	return -1;
 }
+
+#if defined(PRISM_BD_HEARTBEAT)
+/* 12-04 (a session), the PADEMU freeze diagnostics (lr/opl/DESIGN.md "p5"): the PS3-side helper runs only when the
+ * emulated drive is read, and a frozen game reads nothing, so on the console the helper's log stopped AT the freeze.
+ * Here, once the driver has been idle for a second, a thread reads one plain sector (15, the carrier's marker: no window,
+ * no command, the helper's state does not change) about every 1.5 s, so the helper keeps copying the IOP-side records
+ * (PADEMU's "PRISMPD1", prism_hs's "PRISMHS2") into its log. OPL serializes its own calls (bdm_io_sema); hb_sema keeps
+ * the heartbeat out of a running request and out of prs_stop. Heartbeats that stop mean the IOP itself is stuck (the
+ * helper's records say when). */
+#define HB_IDLE_CLK	36864000u	/* 1 s of the IOP's 36.864 MHz system clock */
+static int hb_sema = -1;
+static volatile u32 hb_last;
+static volatile u8 hb_off;
+
+static u32 hb_now(void)
+{
+	iop_sys_clock_t c;
+
+	GetSystemTime(&c);
+	return c.lo;	/* low word: differences stay right for ~116 s */
+}
+
+static void hb_thread(void *arg)
+{
+	(void)arg;
+	for (;;)
+	{
+		DelayThread(500000);
+		if (hb_off)
+			continue;
+		if (hb_now() - hb_last < HB_IDLE_CLK)
+			continue;
+		WaitSema(hb_sema);
+		if (!hb_off && hb_now() - hb_last >= HB_IDLE_CLK)
+		{
+#if defined(PRISM_BD_TRACE)
+			static u32 hb_n;
+
+			if (hb_n++ < 20)
+				printf(MODNAME ": heartbeat %u\n", hb_n);
+#endif
+			cd_read(MARK_SECTOR, 1, one);
+			hb_last = hb_now();
+		}
+		SignalSema(hb_sema);
+	}
+}
+#endif
 #else
 /* One read through the BIOS cdvdman. OPL's menu reads its own files from the same disc, so the drive may
  * be busy with someone else's command: sceCdRead then refuses at once (returns 0). Wait that out (2 ms
@@ -169,7 +218,19 @@ static u32 n_trace;
 
 static int prs_read(struct block_device *b, u64 sector, void *buffer, u16 count)
 {
-	int r = prs_read2(b, sector, buffer, count);
+	int r;
+
+#if defined(PRISM_BD_HEARTBEAT)
+	if (hb_sema >= 0)
+		WaitSema(hb_sema);
+	hb_last = hb_now();
+#endif
+	r = prs_read2(b, sector, buffer, count);
+#if defined(PRISM_BD_HEARTBEAT)
+	hb_last = hb_now();
+	if (hb_sema >= 0)
+		SignalSema(hb_sema);
+#endif
 
 #if defined(PRISM_BD_TRACE)
 	if (n_trace++ < 200)
@@ -264,6 +325,13 @@ static int prs_stop(struct block_device *b)
 	{
 		u32 was = ps_open;
 
+#if defined(PRISM_BD_HEARTBEAT)
+		if (hb_sema >= 0)
+			WaitSema(hb_sema);
+		hb_off = 1;	/* the IOP resets next: no more heartbeats */
+		if (hb_sema >= 0)
+			SignalSema(hb_sema);
+#endif
 		ps_inside = 1;
 		if (ps_alarm_set)
 		{
@@ -393,6 +461,18 @@ int _start(int argc, char *argv[])
 	cd_read(T + TUNE_STREAM, 1, one);
 #endif
 
+#if defined(PRISM_BD_INGAME) && defined(PRISM_BD_HEARTBEAT)
+	{
+		iop_sema_t s;
+
+		s.attr = 0;
+		s.option = 0;
+		s.initial = 1;
+		s.max = 1;
+		hb_sema = CreateSema(&s);	/* before the devices connect: OPL may read at once */
+		hb_last = hb_now();
+	}
+#endif
 	{
 		u32 l;
 
@@ -418,5 +498,21 @@ int _start(int argc, char *argv[])
 			bdm_connect_bd(bd);
 		}
 	}
+#if defined(PRISM_BD_INGAME) && defined(PRISM_BD_HEARTBEAT)
+	if (hb_sema >= 0)
+	{
+		iop_thread_t t;
+		int id;
+
+		t.attr = TH_C;
+		t.option = 0;
+		t.thread = hb_thread;
+		t.stacksize = 0x800;
+		t.priority = 10;	/* above the game's threads: it still beats if one of them spins */
+		id = CreateThread(&t);
+		if (id > 0)
+			StartThread(id, NULL);
+	}
+#endif
 	return MODULE_RESIDENT_END;
 }

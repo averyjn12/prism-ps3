@@ -12,8 +12,9 @@ export PATH="$PS3DEV/bin:$PS3DEV/ppu/bin:/usr/bin:/bin"
 TITLE="Prism Launcher"
 APPID="PRSM00001"
 CONTENTID="UP0001-${APPID}_00-0000000000000000"
-B="$HERE/build"
-OUT="$HERE/out"
+# 12-04: PRISM_APP_BUILD / PRISM_APP_OUT put the build and the package elsewhere (a trial build that must not replace out/)
+B="${PRISM_APP_BUILD:-$HERE/build}"
+OUT="${PRISM_APP_OUT:-$HERE/out}"
 rm -rf "$B"; mkdir -p "$B/pkg/USRDIR" "$OUT"
 
 # an array: the project path holds a space ("PS3 software")
@@ -88,8 +89,11 @@ cp "$HERE/../out/lr_hw5c.bin" "$B/pkg/USRDIR/setup/prism_stage2_a01.bin"
 # opl3f's two A01 fixes), each pinned by its lr/out/*.tested (written only by the owner's gate) AND by the ship set's own
 # SHA256SUMS; the carrier "Prism OPL.iso" (the G12 carrier) by its sha256. Every superseded helper is refused: the
 # 11-28 opl3c pair (lr_opl_g5 / lr_opl_hw), 0.86's opl3e pair, 0.86.1's opl3f A01 build.
-OPL_SHIP="${OPL_SHIP:-$HERE/../opl/carrier/out/release_087}"
-OPL_ISO_SHA="d00465287d898c2c34dcc00723ec2e13641cc602557a588625e62b6fb1a923de"
+# 0.90 (12-04): PADEMU (EXPERIMENTAL) carrier, lr/opl/carrier/out/release_090 (SHIPSET_090.md, a session); the helpers unchanged =
+# 0.87 pins (lr_opl_4n_g5 37af2057, lr_opl_4_hw dd6e20b1). The carrier is checked below by sha256 against OPL_ISO_SHA, the ship
+# set's SHA256SUMS, and src/opl_core.h (OPL_ISO_SHA / OPL_ISO_SIZE), as for release_087.
+OPL_SHIP="${OPL_SHIP:-$HERE/../opl/carrier/out/release_090}"
+OPL_ISO_SHA="c9e3bcd36e46f5aa94bc177affcf38a0cf0576ad71d892f097b27c6c390c9dfe"
 for k in "g5:gx:4n" "hw:hw:4"; do
     T="${k%%:*}"; r="${k#*:}"; D="${r%%:*}"; V="${r#*:}"
     WANT_O="$(cat "$HERE/../out/lr_opl_${V}_$T.tested")"
@@ -110,6 +114,7 @@ for k in "g5:gx:4n" "hw:hw:4"; do
 done
 HAVE_I="$(sha256sum "$OPL_SHIP/Prism OPL.iso" | cut -c1-64)"
 if [ "$HAVE_I" != "$OPL_ISO_SHA" ]; then echo "Prism OPL.iso is not the ship set's carrier ($HAVE_I)"; exit 1; fi
+grep -q "^$HAVE_I .*Prism OPL.iso" "$OPL_SHIP/SHA256SUMS" || { echo "the ship set's SHA256SUMS does not list Prism OPL.iso as $HAVE_I"; exit 1; }	# 0.90
 grep -q "#define OPL_ISO_SHA\s*\"$OPL_ISO_SHA\"" "$HERE/src/opl_core.h" || { echo "src/opl_core.h does not pin the carrier's sha256"; exit 1; }
 [ "$(stat -c %s "$OPL_SHIP/Prism OPL.iso")" = "$(sed -n 's/^#define OPL_ISO_SIZE\s*\([0-9]*\)ULL.*/\1/p' "$HERE/src/opl_core.h")" ] \
     || { echo "src/opl_core.h OPL_ISO_SIZE is not the carrier's size"; exit 1; }
@@ -120,6 +125,37 @@ for t in tpl_dvd.iso tpl_cd.iso; do
     [ "$(dd if="$B/pkg/USRDIR/setup/$t" bs=1 skip=$((0x7800)) count=8 2>/dev/null)" = "PRISMLR1" ] || { echo "template $t has no marker"; exit 1; }
 done
 cp "$HERE/setup/carrier.iso" "$HERE/setup/carrier.png" "$HERE/setup/tinytees.iso" "$B/pkg/USRDIR/setup/"
+# 0.90 (Bananafuzzbuddy 12-04: "i don't want to convert anyone's netemu's into mine"): NO NE netemu and no patches file in the package
+# unless NE_SHIP=1 (a later release may turn it back on). The pins below are checked only then; the app offers Install /
+# Update only when it finds the SELF in USRDIR/setup (ne_gate.c ne_row), and still offers Remove to a console that has one.
+NE_SHIP="${NE_SHIP:-0}"
+if [ "$NE_SHIP" = 1 ]; then
+    # Prism on non-BC consoles (lr/netemu/PRISM_SLIM_DESIGN.md): the NE netemu (the ne19 release build) and its patches file.
+    # The SELF must be the one the NE suite passed (lr/out/ne19.tested) AND the one src/ne_pins.h installs (NE_PIN_CURRENT).
+    NE_REL="$HERE/../netemu/out_ne19rel/ps2_netemu_ne.self"
+    WANT_NE="$(cat "$HERE/../out/ne19.tested")"
+    [ "${#WANT_NE}" = 64 ] || { echo "ne19.tested is not 64 hex digits"; exit 1; }
+    HAVE_NE="$(sha256sum "$NE_REL" | cut -c1-64)"
+    [ "$HAVE_NE" = "$WANT_NE" ] || { echo "the NE netemu is not the tested build ($HAVE_NE vs $WANT_NE)"; exit 1; }
+    grep -q "#define NE_PIN_CURRENT\s*\"$WANT_NE\"" "$HERE/src/ne_pins.h" || { echo "src/ne_pins.h does not pin the tested NE netemu"; exit 1; }
+    cp "$NE_REL" "$B/pkg/USRDIR/setup/ps2_netemu_ne.self"
+    cp "$HERE/../netemu/cheats/prism_ne.cht" "$B/pkg/USRDIR/setup/prism_ne.cht"
+fi
+# 12-04: Prism's face over the XMB (lr/vshplug mod39; src/xmb_face.c installs it from SETTINGS, Off by default): the module
+# and its font atlas, each the build its lr/out/*.tested names (mod39: the PC gate, vshplug console_logs/2026-12-04_mod39_gate_2.txt,
+# seen on the E01 12-04) AND the one src/xmb_pins.h pins, sha256 and size (the app checks the pins again before it copies them).
+VP="$HERE/../vshplug"
+for k in "MODULE:xmb_mod39:build/mod39/mod39.sprx:prism_xmb.sprx" "FONT:xmb_font:build/face/font_cov.bin:prism_xmb_font.bin"; do
+    IFS=: read -r P T SRCF DST <<< "$k"
+    WANT_X="$(cat "$HERE/../out/$T.tested")"
+    [ "${#WANT_X}" = 64 ] || { echo "$T.tested is not 64 hex digits"; exit 1; }
+    HAVE_X="$(sha256sum "$VP/$SRCF" | cut -c1-64)"
+    [ "$HAVE_X" = "$WANT_X" ] || { echo "vshplug/$SRCF is not the tested build ($HAVE_X vs $WANT_X)"; exit 1; }
+    grep -q "#define XMB_PIN_$P\s*\"$WANT_X\"" "$HERE/src/xmb_pins.h" || { echo "src/xmb_pins.h does not pin the tested $T"; exit 1; }
+    [ "$(stat -c %s "$VP/$SRCF")" = "$(sed -n "s/^#define XMB_PIN_${P}_SIZE\s*\([0-9]*\)ULL.*/\1/p" "$HERE/src/xmb_pins.h")" ] \
+        || { echo "src/xmb_pins.h XMB_PIN_${P}_SIZE is not the size of vshplug/$SRCF"; exit 1; }
+    cp "$VP/$SRCF" "$B/pkg/USRDIR/setup/$DST"
+done
 # v0.57: where the Game covers page looks (src/covers.c); no cover images are packaged, ever
 cp "$HERE/setup/cover_sources.txt" "$B/pkg/USRDIR/cover_sources.txt"
 # v0.59: the one exception: Tiny Tees' own cover, original art (tools/mk_tinytees_cover.py). setup.c names
@@ -145,6 +181,8 @@ PYEOF
 [ "$(stat -c %s "$HERE/setup/tinytees_cover.rgba")" = 65536 ] || { echo "tinytees_cover.rgba is not 128 x 128 x 4"; exit 1; }
 cp "$HERE/setup/tinytees_cover.png" "$HERE/setup/tinytees_cover.rgba" "$B/pkg/USRDIR/setup/"
 if find "$B/pkg" -iname '*_COV.JPG' -o -ipath '*covers*' -iname '*.jpg' | grep -q .; then echo "a cover image is in the package: refused"; exit 1; fi
+# 0.90: with NE_SHIP off, no netemu SELF and no patches file may be in the package, whatever put them there
+if [ "$NE_SHIP" != 1 ] && find "$B/pkg" -iname '*netemu*' -o -iname '*.cht' | grep -q .; then echo "NE_SHIP is off and a netemu / .cht file is in the package: refused"; exit 1; fi
 # v0.43: game titles by title ID, for discs and copies without a cover entry (src/titles.c)
 python3 "$HERE/tools/mk_titles.py" "$HERE/db" "$B/pkg/USRDIR/titles.txt"
 sfo --title "$TITLE" --appid "$APPID" -f "$PS3DEV/bin/sfo.xml" "$B/pkg/PARAM.SFO"

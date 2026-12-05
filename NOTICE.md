@@ -16,6 +16,7 @@ Entertainment Inc. Prism contains no Sony artwork, logos or sounds.
 |---|---|---|---|
 | The app's own code | `app/src`, `app/host`, `app/tools` | this project | GPL-3.0 |
 | PS2 helper ("stage2") | `tree/`, shipped as `out/lr_g5.bin` | the Cobra CFW source (Cobra 8.5 for 4.93 CEX, as published by Evilnat), ported to a current compiler by `port_tree.sh`, with this project's card-reader code in `tree/ps2emu_stage2/prism` | Cobra's files carry GPL notices (for example the debug code by Hector Martin "marcan", GPL-2.0); this project's additions are GPL-3.0 |
+| Prism's XMB face (in the package since 0.90; Settings, Prism face at start-up) | `vshplug/` (the module's source and the tools that build it: `vshplug/build_mod39.sh`), shipped as `prism_xmb.sprx` with its font atlas | this project; it draws with the app's own code from `app/src` | GPL-3.0 |
 | PS2-side launcher image | `launcher/ui`, shipped as `app/setup/carrier.iso` | this project, built with PS2SDK and gsKit | GPL-3.0 (PS2SDK: Academic Free License 2.0) |
 | Tiny Tees | `app/setup/tinytees.iso` | a PS2 homebrew game by this project's author | included as a ready-made image |
 | Title lists | `app/db` | PSBBN Definitive Project by CosmicScale, whose credits name GDX-X's title database | GPL-3.0 |

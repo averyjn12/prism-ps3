@@ -1,0 +1,10 @@
+baseline: PASS
+P19  KILLED   Cobra's file read (rewritten by every run) instead of the module's copy
+      FAIL after an ne19 start: the direct start is ready (from the module's copy)
+P20  KILLED   the copy file never made, so the module has nowhere to copy and every start goes through the XMB
+      FAIL hdd online off: the module's copy file still prepared, before the mount: r=0 why=[]
+P21  KILLED   prepare wipes the module's copy at every start (never a direct start)
+      FAIL prepare keeps the module's copy (a copy of the right size is never wiped)
+P22  KILLED   the copy file (it will hold the Wi-Fi key and pad pairings) left readable by anyone
+      FAIL first start: 0x26F4 zero bytes, owner-only (it will hold the Wi-Fi key)
+4/4 killed; {}

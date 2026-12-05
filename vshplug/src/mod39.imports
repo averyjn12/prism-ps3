@@ -1,0 +1,48 @@
+# mod39: mod38's, the same (the boot cover needs no import: the user number through xsetting's table as before, View_Find, cellPadGetData, the display calls).
+# mod38: mod37's, the same (the cover needs no import: plain loads, lwarx / stwcx., the time base).
+# mod37: mod36's, the same (cellPadGetData for every port is the same import).
+# mod36: mod35's, the same (Cobra's system call 8 needs no import; cellFsRead is already here).
+# mod35: mod34's, the same.
+# mod34: mod33's imports (the same).
+# mod33: mod32's imports and sys_fs cellFsUnlink (kind 2: a request file left over is deleted; webMAN-MOD calls it
+# throughout, the Prism app too).
+# mod32: mod31's imports (the same: mod32 is mod31 + the lag probe, all inside the face's own code).
+# mod31: mod30's imports (the same: mod31 is mod30 but for the face's PSP route, face/face_shim.c).
+# mod30: mod28's imports (the same; system call 35 needs none). mod28: mod27's imports and paf's plugin_GetInterface (the XMB's item browser's command function, as mod13).
+# mod27: mod23's imports (src/mod23.imports: the file calls, the thread calls, the screen, View_Find, is anything
+# running, the settings table, the six socket calls, the pad) and the XMB's memory container by number (library vsh,
+# attribute 1, as mod25 / mod26 and the sLaunch binary read off the console import it).
+stdc 0x1
+  strlen
+sys_fs 0x9
+  cellFsOpen
+  cellFsWrite
+  cellFsClose
+  cellFsRead
+  cellFsLseek
+  cellFsRmdir
+  cellFsUnlink
+sysPrxForUser 0x9
+  sys_ppu_thread_create
+  sys_ppu_thread_exit
+paf 0x1
+  getDisplayWidth=0xF476E8AA
+  getDisplayHeight=0xAC984A12
+  getDisplayPitch=0xFFE0FBC9
+  View_Find=0xF21655F3
+  plugin_GetInterface=0x23AFB290
+vshmain 0x1
+  GetCurrentRunningMode=0xEB757101
+xsetting 0x1
+  xsetting_CC56EB2D=0xCC56EB2D
+vsh 0x1
+  vsh_E7C34044=0xE7C34044
+sys_net 0x9
+  socket
+  connect
+  send
+  shutdown
+  socketclose
+  setsockopt
+sys_io 0x9
+  cellPadGetData

@@ -309,6 +309,15 @@ void lr_card_init(void)
 		return;
 
 	opl_on = 1;
+#if defined(LR_GA)
+	{
+		/* 12-04 (a session; approved by a session for LR_GA builds only): game audio into the headset, the USB frame
+		 * walker hooked at entry like the GSM handlers (lr_usbcen.c ga_*) */
+		int lr_usbcen_install(void);
+
+		lr_usbcen_install();
+	}
+#endif
 #if defined(LR_GSM)
 	/* G10f: hooks in at entry for every OPL start; inactive until the game's settings come (LR_OPL_G) */
 	if (lr_gsm_install() == 0)

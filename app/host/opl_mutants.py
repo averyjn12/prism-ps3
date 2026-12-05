@@ -46,9 +46,9 @@ MUTANTS = [
      [('"37af2057e0f95b3d63629313fe1c70b2c97a2fd00c65f1d4ec2e668f183cda6d"', '"fb30390f829ae70b0b641523615b17b8b01f8167ef4e77df5e4188df40e7a453"')]),
     ("pin: 0.86's gxemu build (opl3e) pinned", "src/opl_core.c",
      [('"37af2057e0f95b3d63629313fe1c70b2c97a2fd00c65f1d4ec2e668f183cda6d"', '"5ecf33baf7fbe8737a1760fdf21196a3d126aee82140d8995a0414c97f416960"')]),
-    ("pin: the carrier's sha256 one digit off", "src/opl_core.h", [('"d00465287d898c2c34dc', '"d00465287d898c2c34dd')]),
+    ("pin: the carrier's sha256 one digit off", "src/opl_core.h", [('"c9e3bcd36e46f5aa94bc', '"c9e3bcd36e46f5aa94bd')]),
     ("pin: 0.86's carrier pinned", "src/opl_core.h",
-     [('"d00465287d898c2c34dcc00723ec2e13641cc602557a588625e62b6fb1a923de"', '"61cdc7d2bf6b976e0e95b63b0407587d108cf16fbb29c913be0c761ae13439f0"')]),
+     [('"c9e3bcd36e46f5aa94bc177affcf38a0cf0576ad71d892f097b27c6c390c9dfe"', '"61cdc7d2bf6b976e0e95b63b0407587d108cf16fbb29c913be0c761ae13439f0"')]),
     # the sha check at every start
     ("sha: an installed helper is trusted by its name", "src/opl.c", [("\tif (is_pinned(dst, sha))\n\t\treturn 0;", "\tif (exists(dst))\n\t\treturn 0;")]),
     ("sha: a copy is trusted without a check", "src/opl.c", [("\tif (r == 0 && is_pinned(dst, sha))", "\tif (r == 0)")]),
@@ -151,7 +151,7 @@ MUTANTS = [
      [('    grep -q "^$HAVE_O .*lr_opl_${V}_$T.bin" "$OPL_SHIP/SHA256SUMS" || { echo "the ship set\'s SHA256SUMS does not list lr_opl_${V}_$T.bin as $HAVE_O"; exit 1; }\n', "")]),
     # 0.87: the A01 helper (G12)
     ("build_app.sh: the A01 helper back to 0.86.1's opl3f", "build_app.sh",
-     [('for k in "g5:gx:4n" "hw:hw:4"; do', 'for k in "g5:gx:4n" "hw:hw:3f"; do'), ('opl/carrier/out/release_087}', 'opl/carrier/out/release_087_a01}')]),
+     [('for k in "g5:gx:4n" "hw:hw:4"; do', 'for k in "g5:gx:4n" "hw:hw:3f"; do'), ('opl/carrier/out/release_090}', 'opl/carrier/out/release_087_a01}')]),
     ("opl_core.c: the A01 pin back to 0.86.1's opl3f", "src/opl_core.c",
      [('"dd6e20b1fa216f525624c0e818adde23e9e8fca10e0427d99f03123a72892c98"', '"6280d1516c291da8b85bdcde24c899e22951167d1a5661cf354158ec99c6f254"')]),
     ("opl_core.c: the A01 pin back to the 0.86 opl3e", "src/opl_core.c",

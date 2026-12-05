@@ -15,6 +15,7 @@ typedef struct
 int launch_ps2_now(void);	/* returns only if nothing was sent (ps2cap.h PS2CAP_NOT_SENT: no valid capture) or lv2 refuses */
 
 void launch_disarm(void);
+int  ne_launch_xmb(spawn_t *sp, char *why, int why_n);	/* Prism on non-BC consoles: quit, webMAN presses the disc (launch.c) */
 void launch_cancel(void);	/* drop a v0.3 start request that was never run */
 int  launch_prepare(int plat, const game_t *g, spawn_t *sp, char *why, int why_n);
 int  launch_mount(const char *path, char *why, int why_n);	/* 0.86: webMAN's /mount_ps3 of path (opl.c); 0 = mounted */

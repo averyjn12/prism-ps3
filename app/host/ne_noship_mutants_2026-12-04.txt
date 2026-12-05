@@ -1,0 +1,10 @@
+baseline: PASS
+Q1  KILLED   Install offered with no SELF packed
+      FAIL N1 the netemu row: cobra 1, netemu 0, SELF NOT packed: row 2, want 1
+Q2  KILLED   an older NE in flash, no SELF: Remove not offered (a tester cannot go back to stock)
+      FAIL N1 the netemu row: cobra 1, netemu 2, SELF NOT packed: row 0, want 4
+Q3  KILLED   Remove gated on the SELF being packed
+      FAIL N1 the netemu row: cobra 1, netemu 1, SELF NOT packed: row 0, want 4
+Q4  KILLED   Install goes on with no SELF (to the flash swap)
+      FAIL N5 ... and says the netemu is not in this version: This Prism's netemu file is damaged: reinstall the Prism .pkg
+4/4 killed; {}

@@ -1,0 +1,32 @@
+# 2026-12-03 22:14 merge check in lr/app after copying app_ne (test5) in
+== ne_test.sh (lr/app/src)
+PASS no mounted path is refused (-3)
+PASS a buffer too small: -1 and nothing usable left in it
+ne_cfg: 17 checks, 0 failed
+PASS-SWEEP install from the original: 13 ops, every one failed, written short and crashed in turn
+PASS-SWEEP install, original already kept: 11 ops, every one failed, written short and crashed in turn
+PASS-SWEEP install over an older NE build: 10 ops, every one failed, written short and crashed in turn
+PASS-SWEEP remove: 11 ops, every one failed, written short and crashed in turn
+ne_install: 667 checks, 0 failed
+ne_gate: 785 checks, 0 failed (families 0-2 = BC / unknown: always NATIVE)
+ne_direct: 20 checks, 0 failed
+ne_direct_fs: 21 checks, 0 failed
+ne_test exit 0
+ne_test rc=0
+== run_host_tests.sh
+ok   two_part: /PSXISO/PS1GAME.bin by path
+ok   two_part: /PS2ISO/GTA.ISO (exFAT part) by the exFAT-only open
+ok   two_part: /PS2ISO/Set (Disc 1).iso (exFAT part) by the exFAT-only open
+ok   two_part: /PS2PRISM/Plain.iso (FAT32 part) refused by the exFAT-only open
+ok   two_part: /PSXISO/PS1GAME.bin (FAT32 part) refused by the exFAT-only open
+ok   two_part: game 0 Split Game.iso from the list
+ok   two_part: game 1 Three.iso from the list
+ok   two_part: game 2 Plain.iso from the list
+ok   two_part: game 3 Set (Disc 2).iso from the list
+ok   two_part: game 4 GTA.ISO from the list
+ok   two_part: game 5 Set (Disc 1).iso from the list
+ok   two_part: game 6 ExSplit.iso from the list
+ok   fat16: refused
+
+0 failed
+run_host_tests rc=0

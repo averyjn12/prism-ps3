@@ -49,6 +49,35 @@ ifeq ($(LR_OPL_TRACE),1)
 CFLAGS += -DLR_OPL_TRACE=1
 endif
 OBJS += ../prism/lr_hc.o ../prism/lr_usb.o ../prism/lr_opl.o
+# 12-01: the read-only USB census (prism/lr_usbcen.c) in every OPL build
+# 12-03: LR_CEN=0 leaves it out (with it the GSM build does not fit the 64 KB window: the GSM / Screen test helper)
+ifneq ($(LR_CEN),0)
+CFLAGS += -DLR_CEN=1
+OBJS += ../prism/lr_usbcen.o
+endif
+# 12-03 night: LR_HS_ONLY=1 keeps only lr_usbcen.c's prism_hs watcher (the headset diagnostic helper; no census)
+ifeq ($(LR_HS_ONLY),1)
+CFLAGS += -DLR_HS_ONLY=1
+endif
+# 12-04: LR_AU_PROBE=1 (with LR_HS_ONLY) adds the game-audio probes R0..R5 (lr_usbcen.c au_probe): a probe build only
+ifeq ($(LR_AU_PROBE),1)
+CFLAGS += -DLR_AU_PROBE=1
+endif
+# 12-04: LR_GA=1 (with LR_HS_ONLY) adds the game-audio copier (lr_usbcen.c ga_*: the OHCI walker hooked at entry,
+# SPE1 LS staging structs -> prism_hs's PRISMGA1 ring). Approved by a session 12-04 under #if LR_GA in lr_opl.c
+ifeq ($(LR_GA),1)
+CFLAGS += -DLR_GA=1
+endif
+# 12-04 night: LR_MV=1 (with LR_GA) adds the headset levels line in the emulator's PS-button menu (lr_usbcen.c mv_*:
+# the string getter and the menu tick hooked at entry)
+ifeq ($(LR_MV),1)
+CFLAGS += -DLR_MV=1
+endif
+# 12-04 night: LR_PD_PROBE=1 (with LR_HS_ONLY, not LR_GA) appends 11 emulator words to each "pd" ring record (the USB
+# pass-through's IOP-pause counter / state word / model flags: re_notes/gxemu_usb_passthrough_stall_2026-12-04.md s7)
+ifeq ($(LR_PD_PROBE),1)
+CFLAGS += -DLR_PD_PROBE=1
+endif
 # G10f (11-29): GSM / Screen settings on the E01 (prism/lr_gsm.c) in every gx OPL build; LR_GSM_LOG=1 adds the bench
 # record and trigger keys. (A shipped E01 helper with it waits for its console gate.) G12 (11-30): LR_GSM=0 leaves it
 # out (the E01 helper that ships before G10f's console run).

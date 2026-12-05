@@ -1,0 +1,16 @@
+# mod39: mod38's, the same.
+# mod38: mod37's and -DFACE_COVER (face/face_app.c face_app_rescale).
+# mod37: mod36's, the same.
+# mod36: mod35's and -DFACE_DISC (lr/app/src/screens.c's face-only disc tile; face/face_app.c face_app_disc).
+# mod35: mod34's, the same.
+# mod34: mod33's flags (the same).
+# mod33: mod32's flags (the same).
+# mod32: mod31's flags (the same).
+# mod31: mod30's flags (the same).
+# mod27: the face with the Prism app's screens: the app's drawing files (lr/app/src, ui.c from its byte-identical copy in
+# build/face next to the split font header: tools/font_split.py), the face's own C library, the bridge (face/face_app.c).
+-Ibuild/face -Iface -I../app/src -I../app/host/stub
+-fno-tree-loop-distribute-patterns -DMINILIBC_NO_STRLEN
+-Wno-unused-function -Wno-unused-parameter -Wno-sign-compare -Wno-missing-field-initializers -Wno-format-truncation
+-DFACE_DISC
+-DFACE_COVER

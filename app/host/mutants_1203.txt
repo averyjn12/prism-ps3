@@ -1,0 +1,22 @@
+      FAIL usb game gone from the stick: refused (-61), nothing mounted, no cfg: r=0 why=[]
+P9  KILLED   Install from the original keeps no copy of it (Remove has nothing to put back)
+      FAIL install from the original: PS2 netemu installed. Remove (the same row) puts the original back
+P10  KILLED   an older NE build (a session) taken as installed: Prism starts games its module may not understand
+      FAIL non-BC, an older NE build: no netemu start until Update (no cfg written): r=0 why=[]
+P11  KILLED   an older NE build reported as this Prism's
+      FAIL state: an older NE build is NE_OLDER (Update), not NE_INSTALLED:
+P12  KILLED   the module's speed test left on (every USB start quit with 80028F17 on the slim)
+      FAIL usb, online: got r=115 [mode=iso
+P13  KILLED   a bench marker left on the disk is not deleted
+      FAIL a bench marker left on the disk: deleted before the mount: r=0 why=[]
+P14  KILLED   the kept block sent without the per-launch reset (Cobra would not convert it)
+      FAIL Prism's block is the XMB's, byte for byte (the per-launch fields back to 0, the clock now)
+P15  KILLED   a file that is not Cobra's netemu conversion taken as a start block
+      FAIL not Cobra's conversion (+0x0B not 3): -1
+P16  KILLED   the direct start never used (always the XMB route)
+      FAIL direct, usb: the hand-over is asked for (ps2), nothing to spawn: r=0 why=[]
+P17  KILLED   the XMB fallback still asking for a hand-over
+      FAIL direct refused: the XMB route (request, poke, quit), the cfg kept: r=0 why=[]
+P18  KILLED   the BC size (0x4F0) sent with 0x8204, not Cobra's 0x40
+      FAIL the call: op 0x8204, 0x40 bytes of arguments (Cobra's ps2tonet patch)
+18/18 killed; {}

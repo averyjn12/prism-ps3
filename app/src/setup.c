@@ -35,6 +35,8 @@
 #include "setup.h"
 #include "check.h"
 #include "webman.h"
+#include "ne_install.h"	/* Prism on non-BC consoles: the row installs the NE netemu */
+#include "ne_prism.h"
 #include "opl.h"	/* 0.86 */
 
 #define APP_SETUP	"/dev_hdd0/game/PRSM00001/USRDIR/setup"
@@ -688,6 +690,13 @@ int setup_install(char *msg, int n)
 {
 	int r;
 
+	if (chk.nonbc)
+	{
+		/* Prism on non-BC consoles: no PS2 hardware, no card setup; this row puts the NE netemu in flash (ne_prism.c) */
+		r = ne_prism_install(msg, n);
+		chk.ne = ne_prism_state();
+		return r < 0 ? r : 0;
+	}
 	setup_read();
 	if (!chk.ps2_ok)
 	{
@@ -797,6 +806,14 @@ int setup_remove(char *msg, int n)
 	char *b, *e, t[32];
 	static char text[BAT_MAX + 1];
 	int r, only_space = 1;
+
+	if (chk.nonbc)
+	{
+		/* Prism on non-BC consoles: the original netemu back from the hard disk (ne_prism.c) */
+		r = ne_prism_remove(msg, n);
+		chk.ne = ne_prism_state();
+		return r < 0 ? r : 0;
+	}
 
 	setup_read();
 	if (su.state == SU_BENCH || su.state == SU_CONFLICT)

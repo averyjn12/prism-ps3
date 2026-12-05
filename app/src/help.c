@@ -11,6 +11,7 @@
 #include "screens.h"
 #include "help.h"
 #include "version.h"
+#include "xmb_face.h"	/* 12-04: XMB_L1_LINE, XMB_WARN_LINE */
 
 #define TERMS_FILE	"/dev_hdd0/game/PRSM00001/USRDIR/terms_ok.txt"
 
@@ -134,9 +135,16 @@ static const topic_t topics[] = {
 	  "drive and the storage devices, and Settings can take its PS2 setup out again.\n"
 	  "Prism keeps notes of what it did in /dev_hdd0/tmp, in files named prism_ and .log. They show "
 	  "where it stopped." },
+	{ "Prism's face at start-up",
+	  "Settings, Prism face at start-up: on brings Prism's screen up over the XMB at each console start. "
+	  "Prism adds a few lines at the end of /dev_hdd0/autoexec.bat, which webMAN MOD runs at each start, and "
+	  "a module in /dev_hdd0/plugins. Your own lines stay as they are. It needs webMAN MOD.\n"
+	  XMB_L1_LINE "\n"
+	  XMB_WARN_LINE "\n"
+	  "Off takes Prism's lines and the module out again." },
 	{ "Removing Prism",
-	  "First choose Remove the PS2 setup in Settings, if it is set up. That takes Prism's lines out of "
-	  "/dev_hdd0/onxmb.bat and deletes its launcher image.\n"
+	  "First choose Remove the PS2 setup in Settings, if it is set up, and turn Prism face at start-up off. "
+	  "That takes Prism's lines out of /dev_hdd0/onxmb.bat and /dev_hdd0/autoexec.bat, and deletes its launcher image.\n"
 	  "Then delete Prism from the XMB's Game column like any other game.\n"
 	  "Your games, copies and memory cards stay where they are." },
 	{ "Terms of use", terms_text },

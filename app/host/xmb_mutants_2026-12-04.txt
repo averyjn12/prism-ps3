@@ -1,0 +1,56 @@
+baseline: PASS
+X1  KILLED   wrong block text: the L1 test dropped
+      FAIL T01 the block is step5.py's BLOCK_EARLY, byte for byte: xmb_block_early differs from tools/step5.py BLOCK_EARLY
+X2  KILLED   wrong block text: md without its '/' (makes no marker)
+      FAIL T01 the block is step5.py's BLOCK_EARLY, byte for byte: xmb_block_early differs from tools/step5.py BLOCK_EARLY
+X3  KILLED   the user's other lines dropped on On
+      FAIL T04 On, CRLF file of the user's: their bytes first, unchanged, then the block: # PRISM-XMB begin: Prism's face over the XMB, loaded EARLY (before the sign-in; lr/vshplug STEP5_PROPOSAL.md 2026-12
+X4  KILLED   the user's lines AFTER our block dropped
+      FAIL T10 On over step5's old block: it goes, the user's lines stay in order, the early block at the end: echo a
+X5  KILLED   the webMAN block skipped on On
+      FAIL T33 no webMAN (no webMAN MOD): On refused even with a yes, nothing written: On from the next console start. Hold L1 while signing in to keep the face off for that start.
+X6  KILLED   Off blocked by the gate
+      FAIL T35 ... and the row takes it OFF at once: the user's file back, the files gone: Only tested on 4.93 CEX Cobra 8.5 (Rebug): On shows a warning first.
+X23  KILLED   an untested VSH turned on without the yes to the warning
+      FAIL T33 untested VSH (no vsh.self): On without the yes is refused, nothing written: On from the next console start. Hold L1 while signing in to keep the face off for that start.
+X24  KILLED   an untested VSH refused even after the yes (the old block)
+      FAIL T34 untested VSH (no vsh.self): after the yes, On (the user's lines, then the block): Untested system software: On needs a yes to the warning first.
+X25  KILLED   the row turns it on without asking
+      FAIL T32 the row pressed while off (no vsh.self): the On question, nothing written: On from the next console start. Hold L1 while signing in to keep the face off for that start.
+X26  KILLED   the marker of a start that hung ignored: shown on, and the row takes it OFF instead of loading it again
+      FAIL T38 marker left by a start that hung: shown stopped, not on: not stopped
+X27  KILLED   the L1 line not Bananafuzzbuddy's words
+      FAIL T39 the L1 line is Bananafuzzbuddy's, word for word: Hold L1 at sign-in to skip it.
+X7  KILLED   Off leaves the font file behind
+      FAIL T13 ... and the module, the font and the marker are gone: a file left behind
+X8  KILLED   Off leaves the marker folder behind
+      FAIL T13 ... and the module, the font and the marker are gone: a file left behind
+X9  KILLED   the plugin files' read-back skipped (both)
+      FAIL T53 our block is in only with the pinned module and font in place: corrupt at op 5: r=0, autoexec.bat new
+X10  KILLED   autoexec.bat's read-back skipped (both)
+      FAIL T51 On, one fault: autoexec.bat is the old file or the new one, whole (or, after a crash, the old one aside): corrupt at op 15: r=0, autoexec.bat OTHER
+X11  KILLED   the size check skipped (vsh.self hashed whatever its size)
+      FAIL T31 a vsh.self of another size is not hashed (not read at all): it was read
+X12  KILLED   the webMAN MOD check skipped
+      FAIL T30 gate, no webMAN MOD: 2: another answer
+X13  KILLED   an LF file's last line gets a CRLF
+      FAIL T07 On, LF file, no line end at the end: LF added, then the block: differs
+X14  KILLED   a failed rename does not put the old autoexec.bat back
+      FAIL T51 On, one fault: autoexec.bat is the old file or the new one, whole (or, after a crash, the old one aside): fail at op 18: r=-7, autoexec.bat MISSING
+X15  KILLED   Off leaves an empty autoexec.bat behind (ours only)
+      FAIL T13 Off when our (old) block was all the file held: the file is deleted: autoexec.bat still there
+X16  KILLED   the default flipped to On
+      FAIL T43 XMB_FACE_DEFAULT_ON is 0 (Off until the user turns it on): it is not 0
+X17  KILLED   vsh.self hashed at every press, not once per visit
+      FAIL T37 a visit, four presses and two yeses read vsh.self once: read more than once
+X18  KILLED   only the EARLY form recognised: step5's old (wait user) block never removed
+      FAIL T10 On over step5's old block: it goes, the user's lines stay in order, the early block at the end: echo a
+X19  KILLED   the shipped files' pins not checked
+      FAIL T42 a shipped module that is not the pinned build: On refused, nothing written: not refused
+X20  KILLED   On leaves a stale marker (the face would never load)
+      FAIL T25 On removes a stale marker folder (else the face would never load): marker still there
+X21  KILLED   an unreadable autoexec.bat taken as missing (replaced by our block)
+      FAIL T51 On, one fault: autoexec.bat is the old file or the new one, whole (or, after a crash, the old one aside): fail at op 3: r=0, autoexec.bat OTHER
+X22  KILLED   the old autoexec.bat left aside after a swap
+      FAIL T20 On, On: the second writes nothing, the disk is the same: the second On wrote
+27/27 killed; {}

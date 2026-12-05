@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <sysclib.h>
 #include <thbase.h>
+#include <thsemap.h>
 #include <libcdvd-common.h>
 
 #endif /* IOP_IRX_IMPORTS_H */

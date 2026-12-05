@@ -21,9 +21,11 @@
 #define OPL_ISO_SRC	"/dev_hdd0/game/PRSM00001/USRDIR/setup/opl.iso"
 #define OPL_ISO		"/dev_hdd0/PS2ISO/Prism OPL.iso"
 #define OPL_ISO_NAME	"Prism OPL.iso"
-/* 0.87: the G12 carrier (PRISM_OPL_G12.iso d7ed8bb5 sha1; Mode 6 default for Prism-card games), shipped as Prism OPL.iso */
-#define OPL_ISO_SHA	"d00465287d898c2c34dcc00723ec2e13641cc602557a588625e62b6fb1a923de"
-#define OPL_ISO_SIZE	3899392ULL
+/* 0.87: the G12 carrier (PRISM_OPL_G12.iso d7ed8bb5 sha1; Mode 6 default for Prism-card games), shipped as Prism OPL.iso:
+ * d00465287d898c2c34dcc00723ec2e13641cc602557a588625e62b6fb1a923de, 3899392 bytes.
+ * 0.90: PADEMU (EXPERIMENTAL) carrier, lr/opl/carrier/out/release_090 (SHIPSET_090.md); the helpers unchanged = 0.87 pins */
+#define OPL_ISO_SHA	"c9e3bcd36e46f5aa94bc177affcf38a0cf0576ad71d892f097b27c6c390c9dfe"
+#define OPL_ISO_SIZE	3932160ULL
 /* an OPL entry's path in the lists (games.c, GAMES_LIST, the face's PRISMREQ1): not a file, and never the carrier's
  * own path, which the face would hand to webMAN (a plain PS2 start: OPL with no card) */
 #define OPL_PATH_FMT	"opl:lun=%d"

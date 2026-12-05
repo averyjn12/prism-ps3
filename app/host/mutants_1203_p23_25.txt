@@ -1,0 +1,8 @@
+baseline: PASS
+P23  KILLED   the wait after the send has no time limit again (Prism hangs if lv2 takes the call and stays up)
+      FAIL lv2 took the call and never went down: still waiting after 60 s (no time limit: the power button)
+P24  KILLED   no wait at all: the XMB route starts while lv2 may still be going down
+      FAIL ... and that limit is 10-30 s (a slow lv2 is not cut short, a stuck one does not hang Prism)
+P25  KILLED   the time-out is not logged (no trace of why the start went to the XMB)
+      FAIL ... with a log line naming it
+3/3 killed; {}

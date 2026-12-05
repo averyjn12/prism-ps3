@@ -36,14 +36,27 @@ rm -f obj/ee_core.c obj/ee_core.o 2>/dev/null || true
 # stand-in's menu never listed a .bin. Rebuild it too.
 make -C modules/isofs clean >/dev/null 2>&1 || true
 rm -f obj/isofs.c obj/isofs.o obj/isofs.d 2>/dev/null || true
-make -j4 PRISM_BD_CFLAGS="${PRISM_BD_CFLAGS:-}" >build.log 2>&1 || true
+# PADEMU (12-01): nor the two PADEMU builds (same directory rule): the first patched build kept the stock
+# usb_pademu.irx (dated 11-28) while bt_pademu.irx was rebuilt. Clean both, and their bin2c objects.
+make -C modules/pademu USE_BT=1 clean >/dev/null 2>&1 || true
+make -C modules/pademu USE_USB=1 clean >/dev/null 2>&1 || true
+rm -f obj/bt_pademu.c obj/bt_pademu.o obj/usb_pademu.c obj/usb_pademu.o modules/pademu/*.irx 2>/dev/null || true
+# OPL's version string (12-01, a session): ~/opl_stock is a shallow clone, so OPL's Makefile counted 1 commit and the
+# ELF called itself "v1.2.0-Beta-3-b3a2199-dirty". Upstream b3a2199 is commit 2269 (GitHub API, 12-01), and OPL's
+# REVISION is that count + 2. Our changes are the patch, so the "-dirty" mark is replaced by "-Prism".
+make -j4 PRISM_BD_CFLAGS="${PRISM_BD_CFLAGS:-}" PRISM_HS_CFLAGS="${PRISM_HS_CFLAGS:-}" REVISION="${OPL_REVISION:-2271}" DIRTY= LOCALVERSION=Prism >build.log 2>&1 || true
 grep -E "error|Error|warning: impl|undefined reference" build.log | grep -v "OPNPS2LD.ELF\] Error\|all\] Error\|lzma-1d00-stub" | head -30 || true
 [ -f modules/prism_bd/prism_bd.irx ] || { echo "prism_bd.irx NOT BUILT"; tail -20 build.log; exit 1; }
 [ -f modules/prism_bd_ig/prism_bd_ig.irx ] || { echo "prism_bd_ig.irx NOT BUILT"; grep -n -B2 -A8 "prism_bd_ig" build.log | tail -30; exit 1; }
 [ -f opl_stripped.elf ] || { echo "OPL NOT LINKED"; tail -30 build.log; exit 1; }
+# prism_hs (12-03): present unless the build was made with PRISM_NO_HEADSET=1
+if [ -z "${PRISM_NO_HEADSET:-}" ]; then
+	[ -f modules/prism_hs/prism_hs.irx ] || { echo "prism_hs.irx NOT BUILT"; grep -n -B2 -A8 "prism_hs" build.log | tail -30; exit 1; }
+fi
 mkdir -p "$OUTDIR"
 cp opl_stripped.elf "$OUTDIR/OPL_PRISM.ELF"
 cp modules/prism_bd/prism_bd.irx modules/prism_bd_ig/prism_bd_ig.irx "$OUTDIR/"
+[ -f modules/prism_hs/prism_hs.irx ] && cp modules/prism_hs/prism_hs.irx "$OUTDIR/"
 git diff --stat
 git diff > "$OUTDIR/opl_prism.diff"
 ls -l "$OUTDIR/OPL_PRISM.ELF" "$OUTDIR/prism_bd.irx"

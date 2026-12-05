@@ -47,6 +47,10 @@
 #define CMD_FILE	"cdrom0:\\PRISM.CMD;1"
 #define CNF_FILE	"cdrom0:\\SYSTEM.CNF;1"
 #define OWN_BOOT	"SLUS_999.1"	/* .10 the launcher, .11 a shortcut's own disc */
+#ifdef PRISM_OPL
+#define MENU_VER	"menu 2026-12-01 split"		/* the Prism menu on the OPL engine; G12: every card, .bin; split images */
+#define OPL_ELF		"cdrom0:\\OPLPRISM.ELF;1"	/* OPL for Prism, on the menu's own disc (8.3: ISO 9660 level 1) */
+#endif
 #define MENU_CAT	1
 #define CAT_MAX		256
 #define MENU_ACT	64
@@ -85,6 +89,7 @@ typedef struct
 	char id[12];		/* title ID from the game's own disc image, or empty */
 	short art;		/* its cover's slot in the art file, -1 none */
 	unsigned char kind;	/* 0 DVD, 1 CD, 2 CD as a raw 2352-byte image */
+	unsigned char mass, dir;	/* PRISM_OPL: the game's partition (massN:) and folder (card_opl.h) */
 } game_t;
 
 static struct
@@ -866,11 +871,17 @@ static void draw_games(void)
 	x = legend_item(LEFT, IC_CROSS, NULL, "Play");
 	x = legend_item(x, IC_CIRCLE, NULL, "Menu");
 	x = legend_item(x, IC_TRIANGLE, NULL, query[0] ? "Search again" : "Search");
+#ifdef PRISM_OPL
+	/* console run 11-29: the line ran over; no "Rescan" here (SELECT still rescans) */
+	x = legend_item(x, IC_SQUARE, NULL, "Settings");
+	legend_item(x, -1, "L1 R1", "Letter");
+#else
 	if (st.pin)
 		x = legend_item(x, IC_SQUARE, NULL, g->on_hdd ? "Remove from XMB" : "Add to XMB");
 	x = legend_item(x, -1, "L1 R1", "Letter");
 	if (!st.pin)
 		legend_item(x, -1, "SELECT", "Rescan");
+#endif
 }
 
 /* ---- search ---- */
@@ -974,6 +985,10 @@ static void draw_message(const char *head, const char *l1, const char *l2, const
 }
 
 #include "mcard.h"
+#ifdef PRISM_OPL
+#include "card_opl.h"
+#include "opl_settings.h"
+#endif
 
 static void flip(void)
 {
@@ -988,6 +1003,18 @@ static void draw(void)
 
 	backdrop();
 	gsKit_TexManager_bind(gs, &ftex);
+
+#ifdef PRISM_OPL
+	if (in_set)
+	{
+		draw_set();
+		flip();
+		frame++;
+		if (note_frames > 0)
+			note_frames--;
+		return;
+	}
+#endif
 
 	if (screen != SCR_NOCMD && screen != SCR_NOSTAGE2 && (at_home || in_mc || in_ps1))
 	{
@@ -1013,6 +1040,13 @@ static void draw(void)
 		draw_search();
 		break;
 	case SCR_NOCARD:
+#ifdef PRISM_OPL
+		if (st.card == E_NOMEDIUM)
+			draw_message("Prism card not found", "Start the Prism menu from Prism,", "with a card in the PS3's card reader.", "PS", "Quit Game");
+		else
+			draw_message("No games", "The cards have no .iso or .bin files", "in PS2PRISM, PS2ISO, DVD or CD.", "SELECT", "Look again");
+		break;
+#endif
 		if (st.card == E_NOMEDIUM)
 			draw_message("No card", "There is no card in the PS3's card reader.", "Put the SD card in, then press SELECT.", "SELECT", "Look again");
 		else if (st.card == E_NOFILE)
@@ -1240,9 +1274,35 @@ static void read_art(void)
 	art_data = i;
 }
 
+#ifdef PRISM_OPL
+/* card_scan's callback: one game found on the card */
+static void card_add(int mass, int dir, const char *name, unsigned long long size, const char *id, int cd)
+{
+	game_t *g;
+
+	if (n_games >= CAT_MAX)
+		return;
+	g = &games[n_games++];
+	memset(g, 0, sizeof *g);
+	snprintf(g->name, sizeof g->name, "%s", name);
+	snprintf(g->id, sizeof g->id, "%s", id);
+	g->art = -1;
+	g->secs = (unsigned)(size / SECTOR);
+	g->idx = (unsigned char)(n_games - 1);
+	g->kind = cd;	/* the CD folder, or a raw .bin (G12) */
+	g->mass = (unsigned char)mass;
+	g->dir = (unsigned char)dir;
+}
+#endif
+
 static void read_games(void)
 {
-	int total = st.count > CAT_MAX ? CAT_MAX : st.count, got = 0, s, i, j;
+	int i, j;
+#ifdef PRISM_OPL
+	n_games = 0;
+	card_scan(card_add);
+#else
+	int total = st.count > CAT_MAX ? CAT_MAX : st.count, got = 0, s;
 
 	n_games = 0;
 	for (s = 0; got < total; s += 8)
@@ -1269,6 +1329,7 @@ static void read_games(void)
 	}
 
 	read_art();
+#endif
 	for (i = 0; i < n_games; i++)
 		describe(&games[i]);
 
@@ -1325,6 +1386,19 @@ static void refresh(const char *keep)
 {
 	int i, k = -1;
 
+#ifdef PRISM_OPL
+	/* the card is read on the PS2 side (card_opl.h): no catalogue, no PRISM.CMD */
+	memset(&st, 0, sizeof st);
+	st.ok = card_mods;
+	snprintf(st.ver, sizeof st.ver, "%s", MENU_VER);
+	n_games = 0;
+	query[0] = 0;
+	covers_forget();
+	if (st.ok)
+		read_games();
+	st.card = card_parts ? 0 : E_NOMEDIUM;
+	screen = !st.ok ? SCR_NOSTAGE2 : n_games ? SCR_GAMES : SCR_NOCARD;
+#else
 	read_state();
 	n_games = 0;
 	query[0] = 0;
@@ -1339,6 +1413,7 @@ static void refresh(const char *keep)
 			read_games();
 		screen = n_games ? SCR_GAMES : SCR_NOCARD;
 	}
+#endif
 
 	for (i = 0; keep && i < n_games; i++)
 	{
@@ -1361,7 +1436,12 @@ static void io_up(void)
 	padInit(0);
 	padPortOpen(0, 0, padbuf[0]);
 	padPortOpen(1, 0, padbuf[1]);
+#ifdef PRISM_OPL
+	if (!card_mods)
+		card_up();	/* the card's modules: once per IOP */
+#else
 	cmd_fd = fioOpen(CMD_FILE, FIO_O_RDONLY);
+#endif
 }
 
 static void io_down(void)
@@ -1398,7 +1478,19 @@ static const struct
 	unsigned at;
 	unsigned btn;
 } script[] = {
-#if DEMO == 2
+#if DEMO == 3
+	/* PRISM_OPL PC stand-in: HOME -> PS2; the first game's own settings page (SQUARE): row 2 GSM on, row 8 cheats
+	 * on (each gives the game its own settings), back up to row 0 "Start the game": saves, then OPL's headless start */
+	{ 90, PAD_CROSS }, { 200, PAD_SQUARE },
+	{ 260, PAD_DOWN }, { 290, PAD_DOWN }, { 320, PAD_RIGHT },
+	{ 350, PAD_DOWN }, { 380, PAD_DOWN }, { 410, PAD_DOWN }, { 440, PAD_DOWN }, { 470, PAD_DOWN }, { 500, PAD_DOWN },
+	{ 530, PAD_RIGHT },
+	{ 560, PAD_UP }, { 590, PAD_UP }, { 620, PAD_UP }, { 650, PAD_UP }, { 680, PAD_UP }, { 710, PAD_UP },
+	{ 740, PAD_UP }, { 770, PAD_UP }, { 830, PAD_CROSS },
+#elif DEMO == 4
+	/* the control: the same page, nothing changed, Start */
+	{ 90, PAD_CROSS }, { 200, PAD_SQUARE }, { 300, PAD_CROSS },
+#elif DEMO == 2
 	{ 150, PAD_RIGHT }, { 200, PAD_RIGHT }, { 260, PAD_CROSS },	/* HOME -> MEMORY CARD */
 	{ 700, PAD_RIGHT }, { 760, PAD_RIGHT }, { 900, PAD_DOWN }, { 1000, PAD_LEFT },
 	{ 1300, PAD_CROSS }, { 1400, PAD_UP }, { 1440, PAD_UP }, { 1500, PAD_CROSS },	/* options -> copy */
@@ -1493,6 +1585,42 @@ static void pin_game(int gi);
 
 /* force (R2 held): for a CD or two-layer game, add its shortcut instead of the direct start.
  * (Console run C4, stage2 build m: the direct start now shows the emulator a tray open/close.) */
+#ifdef PRISM_OPL
+/* Hand the game to OPL for Prism on this disc: "prism-launch <name> <id>". Its headless start brings up the card,
+ * finds the game and starts it with its saved settings (mc?:OPL/PRISMCFG/<id>.cfg), with no OPL screen. Any disc
+ * type works: OPL's in-game driver serves CD and DVD images alike. */
+static void start_game(int gi, int force)
+{
+	const game_t *g = &games[gi];
+	static char name[120], id[16];
+	char *args[3], *dot;
+
+	(void)force;
+	if (!g->id[0])
+	{
+		say("This game's id could not be read from its image.");
+		return;
+	}
+	snprintf(name, sizeof name, "%s", g->name);
+	dot = strrchr(name, '.');
+	if (dot)
+		*dot = 0;
+	snprintf(id, sizeof id, "%s", g->id);
+	progress(g, "STARTING", g->shown, 0.6f, "Handing over to the game");
+	printf("PRISMUI: start %s (%s) through %s\n", name, id, OPL_ELF);
+	args[0] = "prism-launch";
+	args[1] = name;
+	args[2] = id;
+	padPortClose(0, 0);
+	padPortClose(1, 0);
+	padEnd();
+	fioExit();
+	SifExitRpc();
+	FlushCache(0);
+	FlushCache(2);
+	LoadExecPS2(OPL_ELF, 3, args);
+}
+#else
 static void start_game(int gi, int force)
 {
 	const game_t *g = &games[gi];
@@ -1583,6 +1711,7 @@ static void start_game(int gi, int force)
 		say(why);
 	}
 }
+#endif
 
 static void pin_game(int gi)
 {
@@ -1745,6 +1874,10 @@ int main(void)
 	icons_init();
 
 	progress(NULL, "ONE MOMENT", "Reading the card", 0.3f, "");
+#ifdef PRISM_OPL
+	iop_restart();	/* a clean IOP for iomanX, fileXio and the card's modules */
+	printf("PRISMUI: %s start\n", MENU_VER);
+#endif
 	io_up();
 	refresh(NULL);
 
@@ -1770,6 +1903,14 @@ int main(void)
 		if (screen == SCR_NOCMD || screen == SCR_NOSTAGE2)
 			continue;
 
+#ifdef PRISM_OPL
+		if (in_set)
+		{
+			set_pad(pressed);
+			last = buttons();
+			continue;
+		}
+#endif
 		if (at_home)
 		{
 			home_pad(pressed);
@@ -1828,6 +1969,14 @@ int main(void)
 		}
 		else if (pressed & PAD_SQUARE)
 		{
+#ifdef PRISM_OPL
+			if (games[view[sel]].id[0])
+				set_open(SET_GAME, view[sel]);
+			else
+				say("This game's id could not be read from its image: no settings.");
+			last = buttons();
+			continue;
+#endif
 			if (st.pin)
 				pin_game(view[sel]);
 			else

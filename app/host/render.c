@@ -303,6 +303,142 @@ static int showcase(void)
 	return 0;
 }
 
+#ifdef NE_RENDER
+#include "ne_install.h"
+/* Prism on non-BC consoles (the 12-03 slim run: Bananafuzzbuddy "the highlight bar over the options in settings is cutting into
+ * the wording", and the PS2 tile read "Not on this console" with netemu installed): Settings on every row, for each
+ * netemu state, and the home screen's PS2 tile */
+static int ne_shots(void)
+{
+	static const int st[] = { NE_STOCK, NE_INSTALLED, NE_OLDER };
+	static const char *const sn[] = { "stock", "installed", "older" };
+	char nm[64];
+	int s, k;
+
+	add(P_PS2, "MGS3D2.ISO", "SLUS_212.43", 2999189504ULL, 0)->where = 4;
+	add(P_PS2, "Tiny Tees.iso", "SLUS_999.01", 1736704ULL, 0)->where = 2;
+	card_state = 0;
+	card_bad_slot = -1;
+	card_read_mask = 0;
+	stub_console(0, SU_NONE, 0);
+	chk.model = 9;			/* the slim's sub-code (prism_check.log 12-03): family 3 */
+	chk.nonbc = 1;
+	snprintf(chk.why, sizeof chk.why, "this console (a slim or super slim model) has no PS2 hardware");
+	chk.wm_req = 1;
+	chk.wm_autoplay = 0;
+	ui_prepare();
+	printf("font_h small %d body %d; small text width of a 2-line detail %d\n", font_h(F_SMALL), font_h(F_BODY),
+		text_w(F_SMALL, "Hard disk and USB games start under netemu. Online on (LAN cable).", 0));
+	for (s = 0; s < 3; s++)
+	{
+		chk.ne = st[s];
+		ui_home_go(1);
+		snprintf(nm, sizeof nm, "ne_%s_home", sn[s]);
+		shot(nm, 100 + s * 100);
+		ui_home_go(5);
+		ui_pad(PAD_CROSS, 0);
+		for (k = 0; k < 12; k++)
+		{
+			snprintf(nm, sizeof nm, "ne_%s_settings_%02d", sn[s], k);
+			shot(nm, 110 + s * 100 + k);
+			ui_pad(PAD_DOWN, 0);
+		}
+		ui_pad(PAD_CIRCLE, 0);
+	}
+	{
+		/* 0.90 (Bananafuzzbuddy 12-04): no NE netemu in the package: the home tile and the netemu row, for each state */
+		extern int stub_ne_ship, ne_ship_seen;
+
+		stub_ne_ship = 0;
+		ne_ship_seen = 0;
+		for (s = 0; s < 3; s++)
+		{
+			chk.ne = st[s];
+			ui_home_go(1);
+			snprintf(nm, sizeof nm, "ne_noship_%s_home", sn[s]);
+			shot(nm, 500 + s * 100);
+			ui_home_go(5);
+			ui_pad(PAD_CROSS, 0);
+			ui_pad(PAD_DOWN, 0);	/* the netemu row */
+			snprintf(nm, sizeof nm, "ne_noship_%s_settings", sn[s]);
+			shot(nm, 510 + s * 100);
+			ui_pad(PAD_CIRCLE, 0);
+		}
+	}
+	return 0;
+}
+#endif
+
+#ifdef XMB_RENDER
+#include "xmb_face.h"
+extern int stub_xmb_on, stub_xmb_gate, stub_xmb_stopped;
+/* Prism's face over the XMB at start-up (12-04): the Settings screen with the face row chosen, in each state; the On
+ * question (tested VSH, and Bananafuzzbuddy's warning on an untested one); the help page (xmb_render.sh) */
+static void xmb_quiet(void)
+{
+	int k;
+
+	for (k = 0; k < 60 * 7 + 2; k++)
+		ui_draw();	/* the message runs out before the next shot */
+}
+
+static int xmb_shots(void)
+{
+	static const struct { int on, stopped, gate; const char *name; } st[] = {
+		{ 0, 0, XG_OK, "xmb_off" }, { 1, 0, XG_OK, "xmb_on" }, { 0, 0, XG_VSH, "xmb_off_untested_vsh" },
+		{ 0, 0, XG_WEBMAN, "xmb_unavailable_webman" }, { 1, 0, XG_VSH, "xmb_on_untested_vsh" }, { 0, 1, XG_OK, "xmb_stopped" },
+	};
+	char nm[64];
+	unsigned s;
+	int k;
+
+	add(P_PS2, "GTASA.ISO", "SLUS_209.46", 4501209088ULL, 0);
+	card_state = 0;
+	card_bad_slot = -1;
+	card_read_mask = 0;
+	stub_console(1, SU_APP, 0);
+	chk.wm_req = 1;
+	chk.wm_autoplay = 0;
+	ui_prepare();
+	for (s = 0; s < sizeof st / sizeof st[0]; s++)
+	{
+		stub_xmb_on = st[s].on;
+		stub_xmb_stopped = st[s].stopped;
+		stub_xmb_gate = st[s].gate;
+		ui_home_go(5);
+		ui_pad(PAD_CROSS, 0);
+		for (k = 0; k < 8; k++)
+			ui_pad(PAD_DOWN, 0);
+		shot(st[s].name, 100 + s * 100);
+		if (s == 0 || s == 2 || s == 3)
+		{
+			ui_pad(PAD_CROSS, 0);	/* the row pressed: the On question, or (no webMAN) the reason */
+			snprintf(nm, sizeof nm, "%s_pressed", st[s].name);
+			shot(nm, 150 + s * 100);
+			if (s != 3)
+			{
+				ui_pad(PAD_RIGHT, 0);
+				ui_pad(PAD_CROSS, 0);	/* Turn on */
+				snprintf(nm, sizeof nm, "%s_yes", st[s].name);
+				shot(nm, 160 + s * 100);
+			}
+			xmb_quiet();
+		}
+		ui_pad(PAD_CIRCLE, 0);
+	}
+	/* the help page */
+	stub_xmb_on = 0;
+	stub_xmb_gate = XG_OK;
+	ui_home_go(5);
+	ui_pad(PAD_CROSS, 0);
+	ui_pad(PAD_CROSS, 0);	/* Help (the first row) */
+	for (k = 0; k < 3; k++)
+		ui_pad(PAD_LEFT, 0);
+	shot("xmb_help", 900);
+	return 0;
+}
+#endif
+
 int main(int argc, char **argv)
 {
 #ifdef RENDER_PS3
@@ -334,6 +470,14 @@ int main(int argc, char **argv)
 	printf("art records: %d\n", art_load_from(argv[1]));
 	if (argc > 3 && !strcmp(argv[3], "showcase"))
 		return showcase();
+#ifdef NE_RENDER
+	if (argc > 3 && !strcmp(argv[3], "ne"))
+		return ne_shots();
+#endif
+#ifdef XMB_RENDER
+	if (argc > 3 && !strcmp(argv[3], "xmb"))
+		return xmb_shots();
+#endif
 	add(P_PS2, "Metal Gear Solid 2 - Substance (USA).iso", "SLUS_205.54", 6436749312ULL, 0);
 	add(P_PS2, "GTASA.ISO", "SLUS_209.46", 4501209088ULL, 0);
 	add(P_PS2, "Crazy Taxi (USA).bin", "", 700000000ULL, 2);

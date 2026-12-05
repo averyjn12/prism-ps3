@@ -3,6 +3,10 @@
 IOP_BIN  = prism_bd_ig.irx
 IOP_OBJS = prism_bd.o imports.o
 IOP_CFLAGS += -DPRISM_BD_INGAME $(PRISM_BD_CFLAGS)
+# 12-04: PRISM_BD_HEARTBEAT=1 (diagnostic builds): a sector read every ~1.5 s while idle, so the PS3 helper keeps logging
+ifeq ($(PRISM_BD_HEARTBEAT),1)
+IOP_CFLAGS += -DPRISM_BD_HEARTBEAT
+endif
 
 IOP_INCS += -I../../include/
 

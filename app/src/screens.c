@@ -14,6 +14,7 @@
 #include "screens.h"
 #include "look.h"
 #include "check.h"
+#include "ne_install.h"	/* Prism on non-BC consoles: chk.ne (12-03) */
 #include "setup.h"
 #include "icons.h"
 #include "launch.h"
@@ -1179,6 +1180,47 @@ static const int tile_plat[TILES] = { P_PS1, P_PS2, P_PSP, P_PS3, T_MC, T_SET };
  * the first ones; the app keeps all six, the face (lr/vshplug face/face_app.c) sets 4 (no Memory Card, no Settings) */
 int ui_home_tiles = TILES;
 static int home_ask, home_yes, home_asked;
+#ifdef FACE_DISC
+/* lr/vshplug mod36 (2026-12-01; Bananafuzzbuddy: "make the disc a full slot like the ps1 ps2 psp and ps3, but only have it appear
+ * if there is a disk in there"; their choices: the slot FIRST, before PS1; games and movies). The XMB FACE ONLY: the app
+ * never defines FACE_DISC, so every line between this #ifdef and its #endif is out of the app's build. The face (lr/vshplug
+ * face/face_app.c face_app_disc) says what the drive holds; while ui_disc_kind != 0 HOME shows it as its FIRST tile, the
+ * disc drawn as the lists draw the disc in the drive (disc_jacket, v0.82). home_sel stays the app's tile; disc_lit = the
+ * disc's tile is lit instead of it. Cross on the disc's tile answers ui_do_disc (the face starts it through the XMB's own
+ * disc item). All of it is screens.c's data: the face's reset group, back to nothing at every close. */
+#define DO_DISC	0x7D15				/* not one of screens.h's DO_* */
+const int ui_do_disc = DO_DISC;
+int ui_disc_kind;				/* 0 none; 1 PS1 2 PS2 3 PS3 4 Blu-ray 5 DVD 6 AVCHD (face_app.h FACE_DISC_*) */
+static int disc_lit, disc_due;
+/* a kind ui_disc_set writes; anything else in ui_disc_kind is no disc (12-01: junk can never draw a tile) */
+#define DISC_IN	(ui_disc_kind >= 1 && ui_disc_kind <= 6)
+static game_t disc_g;
+static void describe(game_t *g);
+
+/* the disc in the drive (kind 0: none): its title ID (PS1 / PS2: SYSTEM.CNF's serial, PS3: PARAM.SFO's TITLE_ID; "" not
+ * read) and its title ("" not read). Shown as describe() names it: the art's title, else the title list's, else the
+ * title given, else the ID, else what kind of disc it is. */
+void ui_disc_set(int kind, const char *id, const char *title)
+{
+	static const char *const word[7] = { "", "PS1 disc", "PS2 disc", "PS3 disc", "Blu-ray", "DVD", "AVCHD" };
+
+	if (kind < 0 || kind > 6)
+		kind = 0;
+	ui_disc_kind = kind;
+	if (!kind)
+	{
+		disc_lit = 0;		/* the lit tile is the app's again, the one it was before */
+		return;
+	}
+	memset(&disc_g, 0, sizeof disc_g);
+	snprintf(disc_g.id, sizeof disc_g.id, "%s", kind <= 3 && id ? id : "");
+	snprintf(disc_g.name, sizeof disc_g.name, "%s", title && title[0] ? title : disc_g.id[0] ? disc_g.id : word[kind]);
+	snprintf(disc_g.path, sizeof disc_g.path, "/dev_bdvd");
+	disc_g.kind = 4;			/* the disc in the drive (games.h) */
+	disc_g.where = WHERE_DISC;
+	disc_due = 1;				/* described at the next draw: the art file is loaded by then */
+}
+#endif
 
 /* v0.67: Continue. The game started last from Prism that is in the lists now: its platform and its place
  * in games[]; cont_p -1 = none (nothing played yet, or none of the played games is here). Found again
@@ -1242,6 +1284,9 @@ static void played_words(char *out, unsigned n, int p, const game_t *g)
 }
 static void enter_list(int p);
 
+#ifndef FACE_DISC	/* 0.90: the app's build only (the face defines FACE_DISC, and its bytes must stay the gated mod39's) */
+extern int ne_ship_seen;	/* ne_prism.h: this Prism carries the NE netemu (set by check_console) */
+#endif
 static void draw_home(void)
 {
 	static const char *const name[TILES] = { "PS1", "PS2", "PSP", "PS3", "MEMORY CARD", "SETTINGS" };
@@ -1258,17 +1303,63 @@ static void draw_home(void)
 		else
 			strcpy(sub[i], p == P_PS2 && card_state == LR_E_BADSLOT ? "Bad card slot" : p == P_PS2 && card_state ? "Card not read" : "No games yet");
 	}
-	if (n_games[P_PS2] && !ready)
-		strcpy(sub[1], chk.ps2_ok ? "Needs setup" : "Not on this console");
+	if (chk.nonbc)
+	{
+		/* Prism on non-BC consoles (12-03, Bananafuzzbuddy: the PS2 tile said "Not on this console" with netemu installed): PS2
+		 * games start under netemu here, so the tile counts them once netemu is in, and says what is missing if not */
+		if (n_games[P_PS2] && chk.ne != NE_INSTALLED)
+			strcpy(sub[1], !chk.cobra || chk.ne == NE_UNKNOWN || chk.ne == NE_MISSING ? "Not on this console"
+#ifndef FACE_DISC	/* 0.90: no NE netemu in this package: nothing to install or update here */
+				: !ne_ship_seen ? (chk.ne == NE_OLDER ? "Older netemu" : "Not in this version")
+#endif
+				: chk.ne == NE_OLDER ? "Update netemu" : "Needs netemu");
+		strcpy(sub[5], chk.ne == NE_INSTALLED ? "All set" : "PS2 netemu");
+	}
+	else
+	{
+		if (n_games[P_PS2] && !ready)
+			strcpy(sub[1], chk.ps2_ok ? "Needs setup" : "Not on this console");
+		strcpy(sub[5], !chk.ps2_ok ? "This console" : ready ? "All set" : "PS2 setup");
+	}
 	strcpy(sub[4], "Your saves");
-	strcpy(sub[5], !chk.ps2_ok ? "This console" : ready ? "All set" : "PS2 setup");
 
 	top_bar("PRISM");
 	text_centre(F_SMALL, 320, 92, 5, DIM, "WHERE TO?");
+#ifdef FACE_DISC
+	if (DISC_IN)
+	{
+		/* mod36: the disc's tile, FIRST (place 0 of ui_home_tiles + 1): a tile as the others, the disc drawn as the
+		 * lists draw the disc in the drive, "DISC", and what is on it */
+		int chosen = disc_lit, al = chosen ? 0x80 : 0x50;
+		float cx = 320.0f + (0 - ui_home_tiles / 2.0f) * 118.0f, lift = chosen ? 6.0f * fsin(frame / 200.0f) - 6.0f : 0.0f;
+		float cy = 208.0f + lift, hw = 54.0f;
+		char ln[40];
+
+		if (disc_due)
+		{
+			describe(&disc_g);
+			disc_due = 0;
+		}
+		rect(cx - hw, cy - 86.0f, cx + hw, cy + 96.0f, chosen ? RGBA(0x14, 0x1E, 0x4A, 0x78) : RGBA(0x0D, 0x14, 0x33, 0x60));
+		frame_rect(cx - hw, cy - 86.0f, cx + hw, cy + 96.0f, chosen ? 2.0f : 1.0f, chosen ? GLOW : LINE);
+		if (chosen)
+			spectrum_bar(cx - hw, cx + hw, cy + 94.0f, 2.0f, 4, 0x80);
+		disc_jacket(&disc_g, cx, cy - 26.0f, 80.0f, al / 128.0f, 0);
+		text_centre(F_BOLD, (int)cx, (int)cy + 34, 4, chosen ? INK : DIM, "DISC");
+		fit(ln, sizeof ln, F_SMALL, disc_g.shown, 100);
+		text_centre(F_SMALL, (int)cx, (int)cy + 64, 0, chosen ? DIM : FAINT, ln);
+	}
+#endif
 	for (i = 0; i < ui_home_tiles; i++)
 	{
+#ifdef FACE_DISC
+		/* mod36: with the disc's tile first, the app's tiles one place on (with no disc: exactly the app's numbers) */
+		int dk = DISC_IN ? 1 : 0, chosen = i == home_sel && !disc_lit, al = chosen ? 0x80 : 0x50;
+		float cx = 320.0f + (i + dk - (ui_home_tiles + dk - 1) / 2.0f) * 118.0f, lift = chosen ? 6.0f * fsin(frame / 200.0f) - 6.0f : 0.0f;
+#else
 		int chosen = i == home_sel, al = chosen ? 0x80 : 0x50;
 		float cx = 320.0f + (i - (ui_home_tiles - 1) / 2.0f) * 118.0f, lift = chosen ? 6.0f * fsin(frame / 200.0f) - 6.0f : 0.0f;
+#endif
 		float cy = 208.0f + lift, hw = 54.0f;
 
 		rect(cx - hw, cy - 86.0f, cx + hw, cy + 96.0f, chosen ? RGBA(0x14, 0x1E, 0x4A, 0x78) : RGBA(0x0D, 0x14, 0x33, 0x60));
@@ -1841,6 +1932,36 @@ int ui_pad(unsigned pressed, unsigned held)
 	}
 	if (screen == SCR_HOME)
 	{
+#ifdef FACE_DISC
+		if (DISC_IN && (pressed & (PAD_LEFT | PAD_RIGHT)))
+		{
+			/* mod36: the disc's tile is the first: Left from PS1 and Right from the last tile land on it */
+			if (pressed & PAD_LEFT)
+			{
+				if (disc_lit)
+				{
+					disc_lit = 0;
+					home_sel = ui_home_tiles - 1;
+				}
+				else if (home_sel == 0)
+					disc_lit = 1;
+				else
+					home_sel--;
+			}
+			else if (disc_lit)
+			{
+				disc_lit = 0;
+				home_sel = 0;
+			}
+			else if (home_sel == ui_home_tiles - 1)
+				disc_lit = 1;
+			else
+				home_sel++;
+			pressed &= ~(unsigned)(PAD_LEFT | PAD_RIGHT);
+		}
+		if (disc_lit && DISC_IN && (pressed & PAD_CROSS))
+			return DO_DISC;
+#endif
 		if (pressed & PAD_LEFT)
 			home_sel = home_sel ? home_sel - 1 : ui_home_tiles - 1;
 		if (pressed & PAD_RIGHT)

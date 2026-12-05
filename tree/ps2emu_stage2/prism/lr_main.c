@@ -284,6 +284,9 @@ void lr_poll(void)
 
 	lr_polls++;
 	blk_try(lr_polls);
+#if defined(LR_OPL) && defined(LR_CEN)
+	lr_usbcen_poll(lr_polls);	/* the USB census (lr_usbcen.c); before the early returns at 1 and LATE_POLL */
+#endif
 	if (lr_atapi_due())
 	{
 		lr_atapi_log("run");

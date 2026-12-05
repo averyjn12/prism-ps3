@@ -78,7 +78,7 @@ LEFT_OUT_TOOLS = ("edat.py",)
 # v0.74: mk_minis2.py is a bench one-off that only works with edat.py beside it: left out with it
 BENCH_ONLY = ("mk_minis2.py",)
 count += copy_tree("app/tools", keep=lambda f: (want_source(f) or f == "font_ps3_atlas.png") and not f.startswith("expect_probe")
-                   and f not in LEFT_OUT_TOOLS and f not in BENCH_ONLY)
+                   and f not in LEFT_OUT_TOOLS and f not in BENCH_ONLY and f != "vshplug_build_mod39.sh")	# 0.90: published as vshplug/build_mod39.sh
 count += copy_tree("app/db")
 count += copy_tree("app/boot")
 count += copy_tree("app/sprx")
@@ -140,13 +140,13 @@ OPL_PUBLIC = ("opl/README.md", "opl/LICENSE_OPL_AFL-3.0.txt",
               # its build includes this file, and AFL-3.0 asks for the whole source)
               "opl/prism_bd_ig/Makefile", "opl/prism_bd_ig/imports.lst", "opl/prism_bd_ig/irx_imports.h",
               "opl/build_opl_prism.sh", "opl/carrier/mk_prism_opl_iso.py")
-OPL_DIFF_FROM = "opl/carrier/out/release_087/opl_prism.diff"	# 0.87: the G12 ship set (SHIPSET_087.md section 8)
+OPL_DIFF_FROM = "opl/carrier/out/release_090/opl_prism.diff"	# 0.87: the G12 ship set (SHIPSET_087.md section 8); 0.90: the PADEMU carrier's (SHIPSET_090.md)
 OPL_DIFF_TO = "opl/opl_patch/opl_prism.diff"
 for f in OPL_PUBLIC:
     copy_file(f)
     count += 1
 _sums = {}
-for _ln in open(os.path.join(lr, "opl", "carrier", "out", "release_087", "SHA256SUMS")):
+for _ln in open(os.path.join(lr, "opl", "carrier", "out", "release_090", "SHA256SUMS")):
     if _ln.strip():
         _sums[_ln.split(None, 1)[1].strip().lstrip("*")] = _ln.split()[0]
 import hashlib	# noqa: E402
@@ -154,13 +154,30 @@ if hashlib.sha256(open(os.path.join(lr, OPL_DIFF_FROM), "rb").read()).hexdigest(
     sys.exit("the ship set's opl_prism.diff is not the one its SHA256SUMS names")
 copy_file(OPL_DIFF_FROM, OPL_DIFF_TO)
 count += 1
-OPL_PATCHER_FROM = "opl/carrier/out/release_087/apply_prism.py"
+OPL_PATCHER_FROM = "opl/carrier/out/release_090/apply_prism.py"
 OPL_PATCHER_TO = "opl/opl_patch/apply_prism.py"
 if hashlib.sha256(open(os.path.join(lr, OPL_PATCHER_FROM), "rb").read()).hexdigest() != _sums.get("apply_prism.py"):
     sys.exit("the ship set's apply_prism.py is not the one its SHA256SUMS names")
 copy_file(OPL_PATCHER_FROM, OPL_PATCHER_TO)
 count += 1
 OPL_ALLOWED = set(OPL_PUBLIC) | {OPL_DIFF_TO, OPL_PATCHER_TO}
+# 0.90 (12-04): Prism's XMB face (lr/vshplug mod39; SETTINGS installs its .sprx, which the package carries): the SOURCE that
+# builds it, and nothing else of lr/vshplug. Never vsh.elf or any other Sony file, ref_private/, console_logs/, tests/, the
+# run stand-in (emu_run.py, and face/face_replay.*, which replays the face for it), captures, or sign_roundtrip.py (it reads
+# ref_private/). vshplug/build_mod39.sh (from app/tools/vshplug_build_mod39.sh) rebuilds build/mod39/mod39.prx byte for
+# byte from this list; the signing is scetool's (not here). Every file is named here: the check below refuses any other.
+VSH_SRC = ["build.sh", "stubgen.py", "prxgen.py", "prxlib.py", "prxcheck.py", "relink_check.py", "stubcheck.py", "tools/font_split.py",
+           "src/mod39.c", "src/mod39.cflags", "src/mod39.imports", "src/mod39.ld", "src/prxcrt.S", "src/halo.S", "src/prx.ld",
+           "src/plugin.h", "src/screen.h", "src/plug_util.h", "src/prx_rt.h", "src/calldesc.h"]
+VSH_FACE_LEFT_OUT = ("face_replay.c", "face_replay.sh")	# the stand-in's replay of the face
+VSH_SRC += ["face/" + _f for _f in sorted(os.listdir(os.path.join(lr, "vshplug", "face")))
+            if os.path.isfile(os.path.join(lr, "vshplug", "face", _f)) and want_source(_f) and _f not in VSH_FACE_LEFT_OUT]
+for _f in VSH_SRC:
+    copy_file("vshplug/" + _f)
+    count += 1
+copy_file("app/tools/vshplug_build_mod39.sh", "vshplug/build_mod39.sh")
+count += 1
+VSH_ALLOWED = {"vshplug/" + _f for _f in VSH_SRC} | {"vshplug/build_mod39.sh"}
 # the PS2-side launcher image's source
 count += copy_tree("launcher/ui", keep=lambda f: want_source(f) or f.endswith((".ttf", ".png")))
 # the front page and the papers
@@ -183,6 +200,7 @@ SWAPS = (
     ("/mnt/c/" + U + "/" + PARTS[1], "/path/to"),
     ("/c/" + U + "/" + PARTS[1], "/path/to"),
     (PARTS[0], "Bananafuzzbuddy"),
+    (PARTS[0].upper(), "BANANAFUZZBUDDY"),	# 0.90: a comment heading in capitals (vshplug/src/mod39.c)
     # the bench console's address on the home network (used only by the helper's debug builds)
     ("0xC0A8" + "28F0", "0xC0A80002"),
     ("192.168." + "40.240, the mule's static address", "192.168.0.2: put the console's own address here"),
@@ -202,7 +220,7 @@ for root, dirs, files in os.walk(repo):
         dirs.remove(".git")
     for f in files:
         # (0.86: the OPL files too, whatever their kind: opl_prism.diff and imports.lst are text the checks must see)
-        if not (f.endswith(SRC_EXT) or f == "Makefile" or os.path.relpath(os.path.join(root, f), repo).replace("\\", "/") in OPL_ALLOWED):
+        if not (f.endswith(SRC_EXT) or f == "Makefile" or os.path.relpath(os.path.join(root, f), repo).replace("\\", "/") in OPL_ALLOWED | VSH_ALLOWED):
             continue
         if is_data(os.path.relpath(os.path.join(root, f), repo).replace("\\", "/")):
             continue
@@ -280,6 +298,20 @@ for root, dirs, files in os.walk(repo):
         if rel.startswith("opl/") and (low in ("design.md", "draft_prism_notice.py") or "/bench/" in "/" + rel or "bench_switch" in rel
                                        or "standin" in rel or rel.startswith(("opl/out/", "opl/carrier/out/"))):
             bad.append((rel, "an OPL for Prism file the ship set keeps private"))
+        # 0.90: the XMB face: its public list only, and nothing anywhere that is Sony's code, the stand-in, a capture or a key tool
+        if rel.startswith("vshplug/") and rel not in VSH_ALLOWED:
+            bad.append((rel, "a vshplug file that is not on the face's public list"))
+        if any(x in "/" + rel.lower() + "/" for x in ("/ref_private/", "/console_logs/")) or (rel.startswith("vshplug/") and "/tests/" in rel):
+            bad.append((rel, "from a private folder (ref_private, console_logs, the plugin's tests)"))
+        if low in ("vsh.elf", "emu_run.py", "sign_roundtrip.py", "prism_ne_boot.dat") or low.startswith(("prism_block", "xregistry")) \
+                or "face_replay" in low or low.endswith(".self"):
+            bad.append((rel, "never published: Sony's code, the stand-in, a capture or a console's settings"))
+        if rel.startswith("vshplug/") and low.endswith((".py", ".sh")):
+            _t1 = open(p, "rb").read()
+            # (a tool that only MENTIONS the stand-in in its notes, as stubcheck.py does, is fine: one that loads it is not)
+            for _n in (b"vsh.elf", b"ref_private", b"console_logs", b"import emu_run", b"from emu_run", b"emu_run.py\"", b"emu_run.py'"):
+                if _n in _t1:
+                    bad.append((rel, "a vshplug tool that names %s (it would read private files)" % _n.decode()))
         if size > 3 * 1024 * 1024:
             bad.append((rel, "over 3 MB (%d)" % size))
         if f in LEFT_OUT_TOOLS:
@@ -287,11 +319,11 @@ for root, dirs, files in os.walk(repo):
         _hit = ps2_block_public.find(open(p, "rb").read(), PRIV)
         if _hit:
             bad.append((rel, "holds a console's private settings (%d field(s), e.g. %s)" % (len(_hit), _hit[0].split(" ", 1)[1])))
-        if low.endswith(SRC_EXT) or low.endswith(".rgba") or rel in OPL_ALLOWED:
+        if low.endswith(SRC_EXT) or low.endswith(".rgba") or rel in OPL_ALLOWED or rel in VSH_ALLOWED:
             t0 = open(p, "rb").read().lower()
             if any(k in t0 for k in KEYS):
                 bad.append((rel, "contains a key value"))
-        if low.endswith(SRC_EXT) or rel in OPL_ALLOWED:
+        if low.endswith(SRC_EXT) or rel in OPL_ALLOWED or rel in VSH_ALLOWED:
             t = open(p, "rb").read()
             # (the needles are put together here so that this file does not hold them itself)
             for needle in (b"risty" + b"benefits", b"snord" + b"bye"):

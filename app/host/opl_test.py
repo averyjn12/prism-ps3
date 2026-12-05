@@ -25,7 +25,8 @@ if "--src" in sys.argv:
     SRC = os.path.abspath(sys.argv[sys.argv.index("--src") + 1])
 APP = os.path.dirname(SRC) if "--src" in sys.argv else os.path.normpath(os.path.join(HERE, ".."))
 # 0.87 (G12): the OPL owner's ship set release_087 (SHIPSET_087.md): both helpers and the carrier, one SHA256SUMS
-SHIP = os.path.join(LR, "opl", "carrier", "out", "release_087")
+# 0.90 (12-04): release_090 (SHIPSET_090.md): the PADEMU (EXPERIMENTAL) carrier c9e3bcd3; the helpers unchanged (0.87 pins)
+SHIP = os.path.join(LR, "opl", "carrier", "out", "release_090")
 SUPERSEDED = ("g5", "hw", "3e_g5", "3e_hw", "3f_hw")	# opl3c (11-28), opl3e (0.86), opl3f A01 (0.86.1): never shipped again
 PINS = os.path.join(LR, "out")
 W = os.environ.get("OPL_W", "/tmp/prism_opl_test")
@@ -147,8 +148,8 @@ check("pins: no superseded OPL helper (opl3c 11-28, opl3e 0.86, opl3f A01 0.86.1
       not _sup, "superseded: " + ", ".join(_sup))
 mi = re.search(r'#define OPL_ISO_SHA\s+"([0-9a-f]{64})"', oh)
 ms = re.search(r"#define OPL_ISO_SIZE\s+(\d+)ULL", oh)
-check("pins: opl_core.h's carrier sha256 and size are the ship set's Prism OPL.iso (the G12 carrier, d0046528...)",
-      mi is not None and ms is not None and mi.group(1) == sha[ISO] == sums.get("Prism OPL.iso") and sha[ISO].startswith("d0046528")
+check("pins: opl_core.h's carrier sha256 and size are the ship set's Prism OPL.iso (0.90: the PADEMU carrier, c9e3bcd3...)",
+      mi is not None and ms is not None and mi.group(1) == sha[ISO] == sums.get("Prism OPL.iso") and sha[ISO].startswith("c9e3bcd3")
       and int(ms.group(1)) == os.path.getsize(ISO), "differs")
 iso = open(ISO, "rb")
 iso.seek(0x7800)
@@ -157,11 +158,11 @@ iso.close()
 check("carrier: its marker at 0x7800 is PRISMLR1 mode=opl (games.c has_marker leaves it out, as Prism Launcher.iso) with no lun= of its own",
       mark.startswith(b"PRISMLR1\nmode=opl\n") and b"lun=" not in mark, "not that marker")
 bt = rd(bs) if os.path.exists(bs) else ""
-check("build_app.sh: packages both G12 OPL helpers and the carrier from release_087, pinned by lr/out and the ship set's "
+check("build_app.sh: packages both G12 OPL helpers and the carrier from release_090, pinned by lr/out and the ship set's "
       "SHA256SUMS, and refuses every superseded helper",
       "lr_opl_${V}_$T.tested" in bt and 'SUPERS="lr_opl_$T lr_opl_3e_$T"' in bt and 'SUPERS="$SUPERS lr_opl_3f_hw"' in bt
       and 'echo "lr_opl_${V}_$T: that is a superseded build ($s): refused"' in bt and 'for k in "g5:gx:4n" "hw:hw:4"; do' in bt
-      and "opl/carrier/out/release_087}" in bt and "d00465287d898c2c" in bt and 'grep -q "^$HAVE_O .*lr_opl_${V}_$T.bin" "$OPL_SHIP/SHA256SUMS"' in bt
+      and "opl/carrier/out/release_090}" in bt and "c9e3bcd36e46f5aa" in bt and 'grep -q "^$HAVE_O .*lr_opl_${V}_$T.bin" "$OPL_SHIP/SHA256SUMS"' in bt
       and '"$B/pkg/USRDIR/setup/opl.iso"' in bt and '"$B/pkg/USRDIR/setup/prism_opl_$D.bin"' in bt, "not so")
 # 0.86.1: the A01 card-game helper is lr_hw5c (the BT wait), pinned by its .tested, and 0.86's lr_hw5a (04150d18) refused
 _a01 = PINS	# lr/out, also when --src runs a copy

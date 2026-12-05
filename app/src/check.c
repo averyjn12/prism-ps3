@@ -18,6 +18,8 @@
 #include "check.h"
 #include "sha256.h"
 #include "webman.h"
+#include "ne_install.h"	/* Prism on non-BC consoles */
+#include "ne_prism.h"
 
 #define EMU_FILE	(chk.a01 ? "/dev_flash/ps2emu/ps2_emu.self" : "/dev_flash/ps2emu/ps2_gxemu.self")
 #define EMU_SIZE	(chk.a01 ? 1770208ULL : 1981120ULL)
@@ -301,6 +303,11 @@ void check_console(void)
 		snprintf(chk.note, sizeof chk.note, "Not tested on firmware %s with Cobra %x.%x: a PS2 game may not start. If the screen stays black, hold the power button.",
 			chk.fw, chk.cobra_bcd >> 8, (chk.cobra_bcd >> 4) & 15);
 	}
+	/* Prism on non-BC consoles (lr/netemu/PRISM_SLIM_DESIGN.md): what netemu is in flash, read only. Decided after
+	 * everything above, which it does not change. */
+	chk.nonbc = model_family(chk.model) == 3;
+	chk.ne = chk.nonbc && chk.cobra ? ne_prism_state() : NE_MISSING;
+	ne_ship_seen = chk.nonbc ? ne_prism_shipped() : 0;	/* 0.90 */
 	chk.done = 1;
 
 	f = fopen(CHECK_LOG, "w");
@@ -312,6 +319,9 @@ void check_console(void)
 			chk.emu > 0 ? "MATCHES" : chk.emu == 0 ? "DIFFERS" : "MISSING",
 			hex, chk.flash_stage2, chk.wm, chk.ps2_ok, chk.why);
 		fprintf(f, "webMAN request file %d (1 served, 0 not: Lite?), webMAN Auto-Play %d (1 on, 0 off, -1 unknown)\n", chk.wm_req, chk.wm_autoplay);
+		if (chk.nonbc)	/* only on non-BC: a BC console's log stays 0.87's */
+			fprintf(f, "non-BC: netemu in flash %d (%s)\n", chk.ne, chk.ne == NE_INSTALLED ? "PS2 netemu" : chk.ne == NE_OLDER ? "an older PS2 netemu: Update" : chk.ne == NE_STOCK ? "stock"
+				: chk.ne == NE_UNKNOWN ? "unknown: not supported" : "missing");
 		fclose(f);
 	}
 }
